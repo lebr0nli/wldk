@@ -20,7 +20,7 @@ at every process, picks the newest sway socket, and adds an ssh key to
 sockets.
 
 CI (`.github/workflows/ci.yml`) runs the unit tests, a cargo build with
-Rust 1.86 and this end-to-end test on each push and pull request. Its
+Rust 1.95 and this end-to-end test on each push and pull request. Its
 runners have no DRM device, so the Hyprland phase is skipped there.
 `.github/workflows/lint.yml` runs rustfmt and clippy.
 

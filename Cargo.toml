@@ -2,6 +2,7 @@
 name = "wldk"
 version = "0.1.0"
 edition = "2021"
+rust-version = "1.95"
 description = "A Wayland display over the kitty graphics protocol, in your terminal"
 license = "MIT"
 

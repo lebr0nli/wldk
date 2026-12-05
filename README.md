@@ -27,7 +27,7 @@ nix profile install github:lebr0nli/wldk                       # with Nix
 cargo install --locked --git https://github.com/lebr0nli/wldk  # or with cargo
 ```
 
-cargo needs Rust 1.86 or newer, and the libxkbcommon and pixman libraries to
+cargo needs Rust 1.95 or newer, and the libxkbcommon and pixman libraries to
 link with:
 
 - Debian, Ubuntu: `libxkbcommon-dev libpixman-1-dev`

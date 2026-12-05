@@ -28,9 +28,9 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
-      - run: rustup toolchain install 1.86 --profile minimal
+      - run: rustup toolchain install 1.95 --profile minimal
       - run: sudo apt-get update && sudo apt-get install -y libxkbcommon-dev libpixman-1-dev
-      - run: cargo +1.86 test --workspace --locked
+      - run: cargo +1.95 test --workspace --locked
 
   e2e:
     runs-on: ubuntu-24.04

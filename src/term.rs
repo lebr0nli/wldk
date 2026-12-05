@@ -87,7 +87,7 @@ fn drain(timeout: Duration) {
         let answers = parser.feed(&buf[..n]).into_iter();
         for _ in answers.filter(|e| *e == Event::Reply(Reply::DeviceAttributes)) {
             if UNANSWERED
-                .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |n| n.checked_sub(1))
+                .try_update(Ordering::Relaxed, Ordering::Relaxed, |n| n.checked_sub(1))
                 .is_err()
             {
                 return;

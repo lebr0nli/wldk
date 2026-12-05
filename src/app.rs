@@ -140,8 +140,8 @@ impl Flow {
     fn forget(&mut self) -> Option<(Instant, usize)> {
         let (sent, bytes) = self.frames.pop_front()?;
         self.bytes -= bytes;
-        let _ = term::UNANSWERED
-            .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |n| n.checked_sub(1));
+        let _ =
+            term::UNANSWERED.try_update(Ordering::Relaxed, Ordering::Relaxed, |n| n.checked_sub(1));
         Some((sent, bytes))
     }
 

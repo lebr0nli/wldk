@@ -310,7 +310,7 @@ fn extract_rgb(px: &[u8], width: u32, t: &Tile) -> Vec<u8> {
     let mut out = Vec::with_capacity(w * h * 3);
     for y in t.y0 as usize..t.y1 as usize {
         let row = &px[y * stride + t.x0 as usize * 4..y * stride + t.x1 as usize * 4];
-        for p in row.chunks_exact(4) {
+        for p in row.as_chunks::<4>().0 {
             out.extend_from_slice(&[p[2], p[1], p[0]]);
         }
     }
