@@ -691,15 +691,23 @@ impl XdgShellHandler for State {
         self.maximize_request(surface);
     }
 
+    // A maximized window already fills the output, so fullscreen changes only
+    // what the client draws: it goes fullscreen once the state is granted.
+    // The window keeps the maximized state too, which xdg-shell allows, and
+    // the output's size.
     fn fullscreen_request(
         &mut self,
         surface: ToplevelSurface,
         _output: Option<wl_output::WlOutput>,
     ) {
+        if !self.dialogs.contains(surface.wl_surface()) {
+            surface.with_pending_state(|s| s.states.set(xdg_toplevel::State::Fullscreen));
+        }
         self.maximize_request(surface);
     }
 
     fn unfullscreen_request(&mut self, surface: ToplevelSurface) {
+        surface.with_pending_state(|s| s.states.unset(xdg_toplevel::State::Fullscreen));
         self.maximize_request(surface);
     }
 }

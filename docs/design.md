@@ -61,7 +61,8 @@ wldk needs a host for the command that offers:
 - input: wlr-virtual-pointer (`wlr.rs`) and virtual-keyboard (Smithay's).
 - the size: wlr-output-management, with a custom mode and scale (`wlr.rs`).
 - no GPU: pixman, into memory.
-- a kiosk layout: normal windows maximized, dialogs centred.
+- a kiosk layout: normal windows maximized (fullscreen when they ask), dialogs
+  centred.
 - a session that ends with the command: `wldk __monitor -- COMMAND`.
 
 A wlroots compositor such as labwc offers all of this, but brings about
