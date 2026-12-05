@@ -37,6 +37,8 @@ from the escapes. It covers:
   - that an idle desktop sends next to nothing;
   - both keyboard protocols, a 14 400-character paste, and click focus;
   - detaching, reattaching, a dropped link and ssh;
+  - `wldk screenshot`: a window opened while detached shows, and a screen
+    that keeps changing exits 2 after the timeout;
   - the desktop exiting by itself.
 - **Xfce under `--x11`:** the X screen follows resizes, also while detached.
 - **Plasma:** comes up and follows a resize.

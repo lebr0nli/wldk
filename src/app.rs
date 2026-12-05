@@ -325,7 +325,8 @@ struct App<'a> {
     flow: Option<Flow>,
 }
 
-pub fn run(socket: &Path, opts: &Options) -> Result<()> {
+/// A connection to the virtual monitor listening on `socket`.
+pub fn connect(socket: &Path) -> Result<Connection> {
     let stream = match UnixStream::connect(socket) {
         Ok(s) => s,
         Err(e) if e.kind() == ErrorKind::PermissionDenied => bail!(
@@ -335,7 +336,11 @@ pub fn run(socket: &Path, opts: &Options) -> Result<()> {
         ),
         Err(e) => return Err(e).with_context(|| format!("connecting to {}", socket.display())),
     };
-    let conn = Connection::from_socket(stream)?;
+    Ok(Connection::from_socket(stream)?)
+}
+
+pub fn run(socket: &Path, opts: &Options) -> Result<()> {
+    let conn = connect(socket)?;
     let (globals, mut queue) = registry_queue_init::<wl::State>(&conn)?;
     let qh = queue.handle();
     let mut st = wl::State::default();
@@ -566,7 +571,7 @@ fn probe(parser: &mut input::Parser) -> Result<Caps> {
     }
 }
 
-fn timespec(d: Duration) -> rustix::time::Timespec {
+pub fn timespec(d: Duration) -> rustix::time::Timespec {
     rustix::time::Timespec {
         tv_sec: d.as_secs() as _,
         tv_nsec: d.subsec_nanos() as _,

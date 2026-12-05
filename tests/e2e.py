@@ -270,6 +270,23 @@ def screenshot(session=SESSION, env=None):
     return int(m.group(1)), int(m.group(2)), ppm[m.end():]
 
 
+def read_png(path):
+    """(width, height, RGB) of a PNG from `wldk screenshot`: rows unfiltered."""
+    data = open(path, "rb").read() if isinstance(path, str) else path
+    assert data[:8] == b"\x89PNG\r\n\x1a\n", "PNG signature"
+    w, h = struct.unpack(">II", data[16:24])
+    idat, pos = b"", 8
+    while pos < len(data):
+        n, kind = struct.unpack(">I4s", data[pos:pos + 8])
+        body = data[pos + 8:pos + 8 + n]
+        assert struct.unpack(">I", data[pos + 8 + n:pos + 12 + n])[0] == zlib.crc32(kind + body), "chunk CRC"
+        idat += body if kind == b"IDAT" else b""
+        pos += 12 + n
+    raw, row = zlib.decompress(idat), 1 + w * 3
+    assert all(raw[y * row] == 0 for y in range(h)), "filter type none"
+    return w, h, b"".join(raw[y * row + 1:(y + 1) * row] for y in range(h))
+
+
 def output_mode(session=SESSION):
     """The virtual monitor's (width, height, scale)."""
     o = json.loads(subprocess.run(["wlr-randr", "--json"], capture_output=True, text=True,
@@ -420,6 +437,8 @@ def cli_rules():
     check(r.returncode == 1 and "cannot run" in r.stderr and f"wldk-{os.getuid()}/e2e-bad/wldk.log" in r.stderr,
           f"missing command: wldk's log says why ({r.stderr.strip()[-80:]!r})")
     check(session_pid("e2e-bad") is None, "and no session is left behind")
+    r = wldk("-s", "e2e-bad", "screenshot", "/dev/null", check=False)
+    check(r.returncode == 1 and "is not running" in r.stderr, f"screenshot of no session: refused ({r.stderr.strip()!r})")
     # The session must not keep fds wldk inherited: whoever waits for one to
     # close would wait for as long as the desktop runs (`nix shell` leaks a
     # socket that kept ssh from returning).
@@ -545,6 +564,36 @@ def wayland_desktop(out_file, logf):
     r = wldk("-s", SESSION, "--", "foot", check=False)
     check(r.returncode == 1 and "runs `-- sway-session`, not `-- foot`" in r.stderr,
           f"another command in a running session: refused ({r.stderr.strip()!r})")
+    # Detached, nested sway waits for a frame callback to draw a window it
+    # has mapped; the screenshot asks for a copy, which brings one.
+    log("phase 5b: wldk screenshot of a window opened while detached")
+    before = len(windows())
+    swaymsg("exec", "foot --app-id e2e-shot")
+    end = time.time() + 10
+    while time.time() < end and not any(w.get("app_id") == "e2e-shot" for w in windows()):
+        time.sleep(0.1)
+    shot = f"/tmp/wldk-e2e-{os.getpid()}.png"
+    r = wldk("-s", SESSION, "screenshot", shot, check=False)
+    check(r.returncode == 0, f"the screen settles ({r.stderr.strip()!r})")
+    check(read_png(shot) == screenshot(), "the screenshot is grim's, with the new window")
+    swaymsg("exec", "foot --app-id e2e-busy base64 /dev/urandom")
+    end = time.time() + 10
+    while time.time() < end and not any(w.get("app_id") == "e2e-busy" for w in windows()):
+        time.sleep(0.1)
+    t0 = time.time()
+    r = wldk("-s", SESSION, "screenshot", shot, "--timeout", "1500", check=False)
+    took = time.time() - t0
+    check(r.returncode == 2 and "did not settle within 1500 ms" in r.stderr and 1.5 <= took < 4,
+          f"a screen that keeps changing: exit 2 after the timeout ({r.returncode}, {took:.1f} s, {r.stderr.strip()!r})")
+    size = output_mode()[:2]
+    check(read_png(shot)[:2] == size, "and the screen saved as it was")
+    r = subprocess.run(["wldk", "-s", SESSION, "screenshot", "-", "--settle", "0"], capture_output=True)
+    check(r.returncode == 0 and read_png(r.stdout)[:2] == size, "--settle 0 to stdout: the screen at once")
+    os.unlink(shot)
+    swaymsg('[app_id="^e2e-"]', "kill")
+    end = time.time() + 10
+    while time.time() < end and len(windows()) != before:
+        time.sleep(0.1)
 
     # 6. Legacy terminal, reattached without a command.
     log("phase 6: legacy terminal (no kitty keyboard, cell mouse), `wldk -s e2e`")

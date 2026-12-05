@@ -65,11 +65,11 @@ wldk start [-s NAME] [--x11] -- COMMAND...  start without attaching
 wldk list                                   running sessions and their commands
 wldk stop [-s NAME]                         end a session and everything in it
 wldk status [-s NAME]                       its display variables
+wldk screenshot [-s NAME] FILE              its screen as a PNG, once it settles
 ```
 
 `wldk --help` lists the options: frame-rate cap, watch only, scale, tile
-size, and more. `env $(wldk status) grim shot.png` takes a screenshot of a
-session.
+size, and more.
 
 A running session is never restarted behind your back: asking it for a
 different command is an error. `Ctrl-\` detaches, and the session keeps

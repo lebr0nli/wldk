@@ -7,6 +7,7 @@ mod keymap;
 mod log;
 mod render;
 mod session;
+mod shot;
 mod term;
 mod wl;
 
@@ -14,8 +15,10 @@ use anyhow::{bail, Context, Result};
 use clap::builder::styling::{AnsiColor, Effects, Styles};
 use clap::{Args, Parser, Subcommand};
 use session::{Command, Paths};
+use std::io::Write;
 use std::path::PathBuf;
 use std::process::ExitCode;
+use std::time::Duration;
 
 const STYLES: Styles = Styles::styled()
     .header(AnsiColor::Green.on_default().effects(Effects::BOLD))
@@ -67,6 +70,23 @@ enum Cmd {
     /// XDG_RUNTIME_DIR and WAYLAND_DISPLAY of the virtual monitor, and
     /// DISPLAY under --x11. For example: env $(wldk status) grim shot.png
     Status,
+    /// Save the session's screen as a PNG, once it stops changing.
+    ///
+    /// Waits until nothing has changed for --settle ms, at most --timeout
+    /// ms. If it never settles, it saves the screen as it then is and exits
+    /// with status 2.
+    Screenshot {
+        /// The PNG file to write (replaced if it exists), or - for stdout.
+        file: PathBuf,
+        /// Milliseconds without a change that count as settled. 0 takes the
+        /// screen as it is, which in a detached session may be a frame
+        /// behind.
+        #[arg(long, default_value_t = 300)]
+        settle: u64,
+        /// Milliseconds to wait at most.
+        #[arg(long, default_value_t = 5000)]
+        timeout: u64,
+    },
     /// A session's virtual monitor, running COMMAND (used by wldk itself).
     #[command(name = "__monitor", hide = true)]
     Monitor {
@@ -175,6 +195,35 @@ fn real_main(cli: Cli) -> Result<ExitCode> {
             println!("WAYLAND_DISPLAY={}", sock.to_string_lossy());
             if let Some(d) = r.display {
                 println!("DISPLAY={d}");
+            }
+            return Ok(ExitCode::SUCCESS);
+        }
+        Some(Cmd::Screenshot {
+            file,
+            settle,
+            timeout,
+        }) => {
+            let Some(r) = session::find(&Paths::new(name)?) else {
+                bail!("session {name} is not running")
+            };
+            let (png, settled) = shot::run(
+                &r.socket,
+                Duration::from_millis(settle),
+                Duration::from_millis(timeout),
+            )?;
+            if file.as_os_str() == "-" {
+                let mut out = std::io::stdout().lock();
+                out.write_all(&png)?;
+                out.flush()?;
+            } else {
+                std::fs::write(&file, &png)
+                    .with_context(|| format!("writing {}", file.display()))?;
+            }
+            if !settled {
+                eprintln!(
+                    "wldk: the screen did not settle within {timeout} ms; saved it as it was"
+                );
+                return Ok(ExitCode::from(2));
             }
             return Ok(ExitCode::SUCCESS);
         }
