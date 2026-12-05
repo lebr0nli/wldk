@@ -58,6 +58,11 @@ struct Copied {
 }
 
 impl WlrState {
+    /// Whether a client waits for a copy.
+    pub fn copy_waiting(&self) -> bool {
+        !self.pending.is_empty()
+    }
+
     /// Forget the clients that are gone.
     pub fn retain_clients(&mut self, alive: impl Fn(&ClientId) -> bool) {
         self.copied.retain(|id, _| alive(id));

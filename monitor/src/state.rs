@@ -301,6 +301,17 @@ impl State {
 
     /// Render if anything changed, then let clients draw their next frame.
     pub fn frame(&mut self) {
+        // Only for a copy someone waits for. wldk asks for the next one when
+        // the terminal has room for it, so none waits while it is detached or
+        // still sending the last picture over a slow link. Clients then wait
+        // for their frame callback, as for a window out of sight, and the next
+        // copy request brings a frame with all that changed since.
+        if !self.wlr.copy_waiting() {
+            self.space.refresh();
+            self.popups.cleanup();
+            self.flush();
+            return;
+        }
         let age = if self.fresh { 0 } else { 1 };
         let damage = {
             let Ok(mut target) = self.renderer.bind(&mut self.framebuffer) else {

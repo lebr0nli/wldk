@@ -27,7 +27,9 @@
   terminal answers once it has read the frame. wldk captures the next one
   only while less is on its way than the link delivers in a round trip and
   a frame, so ssh's buffers never fill with old pictures; what changes
-  meanwhile goes out together in the next frame.
+  meanwhile goes out together in the next frame. The monitor composites,
+  and lets the command draw its next frame, only while wldk waits for a
+  copy: detached, or on a slow link, nothing is drawn that no one sees.
 - **Picture.** The frame is cut into whole-cell tiles. Each tile keeps one
   image id and one placement for the life of the layout, and only changed
   tiles are retransmitted: zlib-compressed RGB (`a=T,f=24,o=z`, chunked,
