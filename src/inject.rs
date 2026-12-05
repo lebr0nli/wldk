@@ -7,7 +7,6 @@ use anyhow::Result;
 use std::collections::HashMap;
 use std::io::Write;
 use std::os::fd::AsFd;
-use std::time::Instant;
 use wayland_client::protocol::wl_pointer;
 use wayland_protocols_misc::zwp_virtual_keyboard_v1::client::zwp_virtual_keyboard_v1::ZwpVirtualKeyboardV1;
 use wayland_protocols_wlr::virtual_pointer::v1::client::zwlr_virtual_pointer_v1::ZwlrVirtualPointerV1;
@@ -38,7 +37,6 @@ pub struct Injector {
     pointer: ZwlrVirtualPointerV1,
     keyboard: ZwpVirtualKeyboardV1,
     km: Keymaps,
-    start: Instant,
     buttons: Vec<u32>,
     /// Pressed keys: terminal key code -> (evdev code we pressed for it,
     /// modifier keys we pressed on our own for it).
@@ -67,7 +65,6 @@ impl Injector {
             pointer,
             keyboard,
             km,
-            start: Instant::now(),
             buttons: Vec::new(),
             keys: HashMap::new(),
             held: 0,
@@ -80,8 +77,12 @@ impl Injector {
         Ok(inj)
     }
 
+    /// Milliseconds of the monotonic clock, as compositors stamp input: one
+    /// timeline for all the wldk processes that send a session input, so
+    /// that two clicks seconds apart never look like a double click.
     fn time(&self) -> u32 {
-        self.start.elapsed().as_millis() as u32
+        let t = rustix::time::clock_gettime(rustix::time::ClockId::Monotonic);
+        (t.tv_sec as u64 * 1000 + t.tv_nsec as u64 / 1_000_000) as u32
     }
 
     fn upload(&self, keymap: &str) -> Result<()> {
