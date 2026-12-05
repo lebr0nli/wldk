@@ -89,9 +89,11 @@ is wldk's, `command.log` what your command writes.
 - **An X11-only app needs `--x11`**, and its windows get no title bars and
   cannot be moved or resized: no window manager runs. For those, run it in
   an X11 desktop such as Xfce.
-- **A program that draws only into GPU buffers**, such as Hyprland, needs
-  a DRM device the user can open (`/dev/dri`) and, on a real GPU, an EGL
-  driver wldk can load. See `docs/design.md`.
+- **A program that draws only into GPU buffers**, such as Hyprland and
+  Plasma 6.8 and later, needs a DRM device the user can open (`/dev/dri`)
+  and, on a real GPU, an EGL driver wldk can load. Without a GPU, Plasma
+  needs `/dev/udmabuf`, which also does without the DRM device, or
+  `KWIN_RENDER_NODES=/dev/dri/card0`. See `docs/design.md`.
 - **Not there yet:** tmux/screen passthrough, audio, a clipboard bridge.
 - **Bandwidth:** colour-heavy full-screen motion is bandwidth-bound. Lower
   `--fps`, or use a smaller pane.

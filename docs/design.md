@@ -136,8 +136,10 @@ one of four cases at start (`gpu.rs`):
   monitor names, and exit when it names none. Without a GPU they draw in
   software into /dev/udmabuf if they can open it, which is why the monitor
   names it when there is no DRM device. Hyprland cannot run there anyway,
-  and Mesa's clients, finding no render node, use shared memory.
-  /dev/udmabuf is often root:kvm 0660.
+  and Mesa's clients, finding no render node, use shared memory. On a
+  device that only displays, KWin draws into /dev/udmabuf too, else on the
+  device itself, but only when `KWIN_RENDER_NODES` names it (the example
+  `plasma-session` does). /dev/udmabuf is often root:kvm 0660.
 - **Damage.** Wayland damage is against the surface's previous picture,
   which may be in another buffer, so each surface keeps its own copy in
   memory and only the damaged part is copied again.
