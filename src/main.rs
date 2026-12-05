@@ -9,6 +9,7 @@ mod log;
 mod render;
 mod session;
 mod shot;
+mod status;
 mod term;
 mod wl;
 
@@ -68,6 +69,9 @@ enum Cmd {
     Stop,
     /// List the running sessions.
     List,
+    /// Show a session: its command, screen, what it takes GPU buffers on,
+    /// and the wldks attached to it.
+    Status,
     /// Print the session's display variables.
     ///
     /// XDG_RUNTIME_DIR and WAYLAND_DISPLAY of the virtual monitor, and
@@ -234,6 +238,10 @@ fn real_main(cli: Cli) -> Result<ExitCode> {
             }
             return Ok(ExitCode::SUCCESS);
         }
+        Some(Cmd::Status) => {
+            status::run(name)?;
+            return Ok(ExitCode::SUCCESS);
+        }
         Some(Cmd::Env) => {
             let Some(r) = session::find(&Paths::new(name)?) else {
                 bail!("session {name} is not running")
@@ -357,7 +365,11 @@ fn real_main(cli: Cli) -> Result<ExitCode> {
         };
         start_or_find(&paths, name, &want)?
     };
-    if let Err(e) = app::run(&r.socket, &opts) {
+    // For `wldk status`; attaching does not depend on it.
+    let attached = session::Attached::new(&paths).ok();
+    let res = app::run(&r.socket, &opts);
+    drop(attached);
+    if let Err(e) = res {
         // The monitor closes its clients a moment before it exits.
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
         while session::find(&paths).is_some() && std::time::Instant::now() < deadline {

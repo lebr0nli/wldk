@@ -64,6 +64,7 @@ wldk [-s NAME] [OPTIONS] [-- COMMAND...]    attach; start COMMAND if not running
 wldk start [-s NAME] [--x11] -- COMMAND...  start without attaching
 wldk list                                   running sessions and their commands
 wldk stop [-s NAME]                         end a session and everything in it
+wldk status [-s NAME]                       its command, screen, GPU buffers, attached
 wldk env [-s NAME]                          its display variables
 wldk screenshot [-s NAME] FILE              its screen as a PNG, once it settles
 wldk click [-s NAME] X Y                    click there, in the screen's pixels

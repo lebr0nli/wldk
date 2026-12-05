@@ -15,6 +15,7 @@ rayon = "1"
 rustix = { version = "1", features = ["event", "fs", "mm", "pipe", "process", "termios", "time"] }
 signal-hook = "0.3"
 wayland-client = "0.31"
+wayland-protocols = { version = "0.32", features = ["client"] }
 wayland-protocols-misc = { version = "0.3", features = ["client"] }
 wayland-protocols-wlr = { version = "0.3", features = ["client"] }
 xkbcommon = { version = "0.8", default-features = false }

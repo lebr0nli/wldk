@@ -37,6 +37,7 @@ from the escapes. It covers:
   - that an idle desktop sends next to nothing;
   - both keyboard protocols, a 14 400-character paste, and click focus;
   - detaching, reattaching, a dropped link and ssh;
+  - `wldk status`, attached and detached;
   - `wldk screenshot`: a window opened while detached shows, and a screen
     that keeps changing exits 2 after the timeout;
   - `wldk click`, `type`, `key` and `scroll`, also what they refuse;

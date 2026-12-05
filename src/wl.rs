@@ -9,6 +9,9 @@ use wayland_client::protocol::{wl_buffer, wl_output, wl_registry, wl_seat, wl_sh
 use wayland_client::{
     delegate_noop, event_created_child, Connection, Dispatch, QueueHandle, WEnum,
 };
+use wayland_protocols::wp::linux_dmabuf::zv1::client::{
+    zwp_linux_dmabuf_feedback_v1, zwp_linux_dmabuf_v1,
+};
 use wayland_protocols_misc::zwp_virtual_keyboard_v1::client::{
     zwp_virtual_keyboard_manager_v1, zwp_virtual_keyboard_v1,
 };
@@ -66,6 +69,8 @@ pub struct State {
     pub om_serial: Option<u32>,
     pub config_result: Option<ConfigResult>,
     pub cap: Capture,
+    /// The device linux-dmabuf's default feedback names.
+    pub dmabuf_device: Option<u64>,
 }
 
 /// A wl_shm XRGB8888 buffer the monitor copies frames into.
@@ -288,7 +293,25 @@ impl Dispatch<zwlr_output_configuration_v1::ZwlrOutputConfigurationV1, ()> for S
     }
 }
 
+impl Dispatch<zwp_linux_dmabuf_feedback_v1::ZwpLinuxDmabufFeedbackV1, ()> for State {
+    fn event(
+        state: &mut Self,
+        _: &zwp_linux_dmabuf_feedback_v1::ZwpLinuxDmabufFeedbackV1,
+        event: zwp_linux_dmabuf_feedback_v1::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        // A dev_t, in native byte order. (The format table's fd closes
+        // with the event.)
+        if let zwp_linux_dmabuf_feedback_v1::Event::MainDevice { device } = event {
+            state.dmabuf_device = device.try_into().ok().map(u64::from_ne_bytes);
+        }
+    }
+}
+
 delegate_noop!(State: ignore wl_shm::WlShm);
+delegate_noop!(State: ignore zwp_linux_dmabuf_v1::ZwpLinuxDmabufV1);
 delegate_noop!(State: wl_shm_pool::WlShmPool);
 delegate_noop!(State: ignore wl_buffer::WlBuffer);
 delegate_noop!(State: ignore wl_seat::WlSeat);

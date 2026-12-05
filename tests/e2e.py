@@ -490,6 +490,10 @@ def wayland_desktop(out_file, logf):
     sway_size = lambda: [(o["rect"]["width"], o["rect"]["height"]) for o in swaymsg("-t", "get_outputs")]
     t.wait(lambda: sway_size() == [(1000, 600)], 10, f"nested sway takes the pane's size ({sway_size()})")
     check("-- sway-session" in wldk("list").stdout, "wldk list shows the session and its command")
+    st = wldk("-s", SESSION, "status").stdout
+    check("command   sway-session\n" in st and "x11 " not in st and "screen    1000x600, scale 1\n" in st
+          and re.search(r"^dmabuf    \S", st, re.M) and f"attached  pid {t.pid}, for " in st,
+          f"wldk status: command, screen, dmabuf, attached ({st!r})")
     compare(t, "initial")
     t.pump(1.0)
     before = len(t.raw)
@@ -561,6 +565,7 @@ def wayland_desktop(out_file, logf):
     quit_wldk(t)
     check(b"keeps running" in t.raw, "detach message")
     check(session_pid() == pid, "the session survives the detach")
+    check("attached  no\n" in wldk("-s", SESSION, "status").stdout, "wldk status: no longer attached")
     r = wldk("-s", SESSION, "--", "foot", check=False)
     check(r.returncode == 1 and "runs `-- sway-session`, not `-- foot`" in r.stderr,
           f"another command in a running session: refused ({r.stderr.strip()!r})")
@@ -713,6 +718,9 @@ def x11_desktop(out_file):
     t.wait(lambda: t.canvas()[3] == 1000 * 600 and running("xfwm4") and running("xfce4-panel")
            and fills(name) > 0.9, 60, "XFCE up (xfwm4, panel, backdrop) and on screen")
     check(x_screen(name) == (1000, 600), f"X screen is the pane, not scaled ({x_screen(name)})")
+    st = wldk("-s", name, "status").stdout
+    check(re.search(r"^command   xfce-session\nx11       :\d+\n", st, re.M),
+          f"wldk status: the command, and its X display ({st!r})")
     t.pump(3.0)
     compare(t, "XFCE", session=name)
     t.set_size(120, 40, 10, 20)

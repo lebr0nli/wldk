@@ -15,8 +15,9 @@
 //! ```
 //!
 //! State lives in `$XDG_RUNTIME_DIR/wldk/<session>/`: the monitor's pid, the
-//! command, and `env`, which the launcher writes once the monitor is up
-//! (that is how we learn the socket name, which the monitor picks). The
+//! command, `env`, which the launcher writes once the monitor is up
+//! (that is how we learn the socket name, which the monitor picks), and an
+//! `attached.<pid>` for each wldk attached. The
 //! logs live in `$TMPDIR/wldk-<uid>/<session>/`, as zellij's do, where they
 //! outlive the session and a logout: `wldk.log` (the monitor, the launcher,
 //! Xwayland) and `command.log` (what the command writes).
@@ -31,7 +32,7 @@ use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt};
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{self, Stdio};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 pub struct Paths {
     pub runtime: PathBuf,
@@ -214,6 +215,66 @@ pub fn find(paths: &Paths) -> Option<Running> {
         display: var("DISPLAY"),
         command,
     })
+}
+
+/// When the session started (its pid file was written).
+pub fn started(paths: &Paths) -> Option<SystemTime> {
+    fs::metadata(paths.pid()).ok()?.modified().ok()
+}
+
+/// Marks this wldk attached to the session for as long as it lives: a lock
+/// on `attached.<pid>`, which the kernel drops with the process however it
+/// ends. The file goes when this does.
+pub struct Attached {
+    path: PathBuf,
+    _lock: fs::File,
+}
+
+impl Attached {
+    pub fn new(paths: &Paths) -> Result<Attached> {
+        let path = paths.dir.join(format!("attached.{}", process::id()));
+        let lock = fs::OpenOptions::new()
+            .create(true)
+            .truncate(true)
+            .write(true)
+            .mode(0o600)
+            .open(&path)?;
+        rustix::fs::flock(&lock, rustix::fs::FlockOperation::LockExclusive)?;
+        Ok(Attached { path, _lock: lock })
+    }
+}
+
+impl Drop for Attached {
+    fn drop(&mut self) {
+        let _ = fs::remove_file(&self.path);
+    }
+}
+
+/// The wldks attached to the session (see `Attached`): their pids, and
+/// since when.
+pub fn attached(paths: &Paths) -> Vec<(u32, SystemTime)> {
+    let mut out = Vec::new();
+    for e in fs::read_dir(&paths.dir).into_iter().flatten().flatten() {
+        let name = e.file_name();
+        let Some(pid) = name
+            .to_str()
+            .and_then(|n| n.strip_prefix("attached."))
+            .and_then(|p| p.parse().ok())
+        else {
+            continue;
+        };
+        let Ok(f) = fs::File::open(e.path()) else {
+            continue;
+        };
+        // Held: its wldk lives. Free: one that died without cleaning up.
+        let held =
+            rustix::fs::flock(&f, rustix::fs::FlockOperation::NonBlockingLockShared).is_err();
+        if let (true, Ok(since)) = (held, f.metadata().and_then(|m| m.modified())) {
+            out.push((pid, since));
+        }
+    }
+    out.sort();
+    out
 }
 
 /// Every running session, by name.
@@ -569,7 +630,7 @@ fn logs_tail(paths: &Paths) -> String {
 }
 
 /// Quote for a POSIX shell, only when needed.
-fn sh_quote(s: &str) -> String {
+pub fn sh_quote(s: &str) -> String {
     let plain = !s.is_empty()
         && s.chars()
             .all(|c| c.is_ascii_alphanumeric() || "-_./:=@%+,".contains(c));
