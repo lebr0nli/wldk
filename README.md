@@ -27,12 +27,12 @@ nix profile install github:lebr0nli/wldk                       # with Nix
 cargo install --locked --git https://github.com/lebr0nli/wldk  # or with cargo
 ```
 
-cargo needs Rust 1.95 or newer, and the libxkbcommon and pixman libraries to
-link with:
+cargo needs Rust 1.95 or newer, a C toolchain to link with, and the
+libxkbcommon and pixman libraries:
 
-- Debian, Ubuntu: `libxkbcommon-dev libpixman-1-dev`
-- Arch: `libxkbcommon pixman`
-- Fedora: `libxkbcommon-devel pixman-devel`
+- Debian, Ubuntu: `gcc libc6-dev libxkbcommon-dev libpixman-1-dev`
+- Arch: `gcc libxkbcommon pixman`
+- Fedora: `gcc libxkbcommon-devel pixman-devel`
 
 At run time wldk needs Xwayland for `--x11`, and libEGL with a driver only
 to take GPU buffers.
