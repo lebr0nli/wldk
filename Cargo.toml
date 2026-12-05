@@ -1,0 +1,27 @@
+[package]
+name = "wldk"
+version = "0.1.0"
+edition = "2021"
+description = "A Wayland display over the kitty graphics protocol, in your terminal"
+license = "MIT"
+
+[dependencies]
+anyhow = "1"
+base64 = "0.22"
+clap = { version = "4", features = ["derive"] }
+flate2 = { version = "1", default-features = false, features = ["zlib-rs"] }
+rayon = "1"
+rustix = { version = "1", features = ["event", "fs", "mm", "pipe", "process", "termios", "time"] }
+signal-hook = "0.3"
+wayland-client = "0.31"
+wayland-protocols-misc = { version = "0.3", features = ["client"] }
+wayland-protocols-wlr = { version = "0.3", features = ["client"] }
+xkbcommon = { version = "0.8", default-features = false }
+wldk-monitor = { path = "monitor" }
+
+[profile.release]
+lto = "thin"
+codegen-units = 4
+
+[workspace]
+members = ["monitor"]

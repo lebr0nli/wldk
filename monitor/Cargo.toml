@@ -1,0 +1,22 @@
+[package]
+name = "wldk-monitor"
+version = "0.1.0"
+edition = "2021"
+description = "wldk's virtual monitor: a headless kiosk Wayland compositor built on Smithay"
+license = "MIT"
+
+[dependencies]
+anyhow = "1"
+# To check that libEGL loads before Smithay tries: Smithay aborts without it
+# (gpu.rs).
+libloading = "0.8"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+# Only to reach Handle::set_default_max_buffer_size, which the pure-Rust
+# backend implements but this feature gates; no libwayland is linked.
+wayland-backend = { version = "0.3", features = ["libwayland_server_1_23"] }
+
+[dependencies.smithay]
+version = "0.7"
+default-features = false
+features = ["wayland_frontend", "desktop", "renderer_pixman", "renderer_gl"]

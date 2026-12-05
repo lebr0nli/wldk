@@ -1,0 +1,49 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ['README.md', 'docs/**']
+  pull_request:
+    paths-ignore: ['README.md', 'docs/**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  nix:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # v32.1.0
+        with:
+          github_access_token: ${{ secrets.GITHUB_TOKEN }}
+      # Builds wldk and runs the unit tests.
+      - run: nix flake check -L
+
+  # The README's way: the oldest Rust it names and the distribution's
+  # libraries.
+  cargo:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup toolchain install 1.86 --profile minimal
+      - run: sudo apt-get update && sudo apt-get install -y libxkbcommon-dev libpixman-1-dev
+      - run: cargo +1.86 test --workspace --locked
+
+  e2e:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      # The test image takes some 13 GB of disk; the runner's preinstalled
+      # SDKs make room for it.
+      - run: sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
+      - uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # v32.1.0
+        with:
+          github_access_token: ${{ secrets.GITHUB_TOKEN }}
+      - run: nix build .#docker-test && ./result | docker load
+      # No DRM device here: the Hyprland phase is skipped.
+      - run: docker run -d --name wldk-test --tmpfs /run --tmpfs /tmp -v "$PWD/tests:/tests:ro" wldk-test:latest
+      - run: docker exec -u dev -e WLDK_E2E_SSH=1 wldk-test python3 /tests/e2e.py
