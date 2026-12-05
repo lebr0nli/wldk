@@ -238,9 +238,9 @@ def wldk(*args, check=True):
 
 
 def monitor_env(session=SESSION):
-    """The session's virtual monitor, from `wldk status`."""
+    """The session's virtual monitor, from `wldk env`."""
     env = dict(os.environ)
-    for line in wldk("-s", session, "status").stdout.splitlines():
+    for line in wldk("-s", session, "env").stdout.splitlines():
         k, _, v = line.partition("=")
         env[k] = v
     return env

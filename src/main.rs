@@ -71,8 +71,8 @@ enum Cmd {
     /// Print the session's display variables.
     ///
     /// XDG_RUNTIME_DIR and WAYLAND_DISPLAY of the virtual monitor, and
-    /// DISPLAY under --x11. For example: env $(wldk status) grim shot.png
-    Status,
+    /// DISPLAY under --x11. For example: env $(wldk env) foot
+    Env,
     /// Save the session's screen as a PNG, once it stops changing.
     ///
     /// Waits until nothing has changed for --settle ms, at most --timeout
@@ -234,7 +234,7 @@ fn real_main(cli: Cli) -> Result<ExitCode> {
             }
             return Ok(ExitCode::SUCCESS);
         }
-        Some(Cmd::Status) => {
+        Some(Cmd::Env) => {
             let Some(r) = session::find(&Paths::new(name)?) else {
                 bail!("session {name} is not running")
             };
