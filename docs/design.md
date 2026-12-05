@@ -101,15 +101,16 @@ Each of these is covered by a test:
 ## GPU buffers
 
 A client may hand over dmabufs (linux-dmabuf) instead of shared memory.
-Hyprland's nested backend has nothing else. The monitor composites with
-pixman in memory either way, and picks one of three cases at start
-(`gpu.rs`):
+The nested backends of Hyprland and of KWin 6.8 and later have nothing
+else. The monitor composites with pixman in memory either way, and picks
+one of four cases at start (`gpu.rs`):
 
 | The machine has | linux-dmabuf | How a dmabuf reaches pixman |
 |---|---|---|
 | A GPU with an EGL driver | on its render node, every format GLES can sample | GLES draws what changed into a texture of the monitor's, the GPU copies that into memory |
 | A device that only displays (bochs, a BMC) | on it, linear only | mapped: its buffers are ordinary memory |
-| Neither, or a GPU with no hardware driver found | not offered | (clients use shared memory) |
+| No DRM device, but /dev/udmabuf to open | on /dev/udmabuf, linear only | mapped: it makes dmabufs of ordinary memory |
+| None of these, or a GPU with no hardware driver found | not offered | (clients use shared memory) |
 
 - **Why not read a GPU's dmabuf directly.** It may live in video memory or
   be mapped uncached, and the CPU reads that slowly. The monitor cannot
@@ -131,6 +132,12 @@ pixman in memory either way, and picks one of three cases at start
   and use shared memory; Hyprland allocates on it itself. Its buffers are
   ordinary memory: on bochs (Linux 6.12) they read at memory speed, and the
   monitor composites one in about 1 ms, as from shared memory.
+- **KWin 6.8 and later** draw with EGL only, nested on the device the
+  monitor names, and exit when it names none. Without a GPU they draw in
+  software into /dev/udmabuf if they can open it, which is why the monitor
+  names it when there is no DRM device. Hyprland cannot run there anyway,
+  and Mesa's clients, finding no render node, use shared memory.
+  /dev/udmabuf is often root:kvm 0660.
 - **Damage.** Wayland damage is against the surface's previous picture,
   which may be in another buffer, so each surface keeps its own copy in
   memory and only the damaged part is copied again.

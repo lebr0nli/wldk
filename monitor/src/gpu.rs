@@ -9,9 +9,12 @@
 //!   server's BMC), clients have no GPU to draw on: most use shared memory,
 //!   and the few that allocate on the device themselves (Hyprland) hand over
 //!   ordinary memory, which pixman maps.
+//! - With no DRM device at all, /dev/udmabuf if this user can open it: it
+//!   makes dmabufs of ordinary memory, which KWin 6.8 draws into in
+//!   software. pixman maps those too.
 //!
-//! Otherwise (no DRM device, or a GPU without a hardware EGL driver that
-//! libglvnd finds) there is no linux-dmabuf, and clients use shared memory.
+//! Otherwise (a GPU without a hardware EGL driver that libglvnd finds, or
+//! nothing to open) there is no linux-dmabuf, and clients use shared memory.
 //! The driver is the system's, found by libglvnd: the distribution's when wldk
 //! is built with cargo, the one under /run/opengl-driver when wldk is from Nix.
 
@@ -82,7 +85,7 @@ impl Render {
     ) -> Option<DmabufGlobal> {
         let device = match &self.gpu {
             Some(g) => g.device,
-            None => display_only_device()?,
+            None => display_only_device().or_else(udmabuf_device)?,
         };
         let formats = self.dmabuf_formats();
         let feedback = DmabufFeedbackBuilder::new(device, formats)
@@ -299,6 +302,31 @@ fn display_only_device() -> Option<u64> {
         return Some(meta.rdev());
     }
     None
+}
+
+/// /dev/udmabuf, if there is no DRM device and this user can open it. Not
+/// beside a GPU, whose memory clients could then hand over for pixman to
+/// read.
+fn udmabuf_device() -> Option<u64> {
+    let drm = std::fs::read_dir("/dev/dri")
+        .into_iter()
+        .flatten()
+        .flatten();
+    if drm.map(|e| e.file_name()).any(|n| {
+        let n = n.to_string_lossy();
+        n.starts_with("card") || n.starts_with("renderD")
+    }) {
+        return None;
+    }
+    let path = "/dev/udmabuf";
+    std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(path)
+        .ok()?;
+    let meta = std::fs::metadata(path).ok()?;
+    tracing::info!("linux-dmabuf on {path}, which makes dmabufs of memory");
+    Some(meta.rdev())
 }
 
 impl RendererSuper for Render {
