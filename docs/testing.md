@@ -21,7 +21,8 @@ sockets.
 
 CI (`.github/workflows/ci.yml`) runs the unit tests, a cargo build with
 Rust 1.95 and this end-to-end test on each push and pull request. Its
-runners have no DRM device, so the Hyprland phase is skipped there.
+runners have no DRM device, so the Plasma and Hyprland phases are skipped
+there.
 `.github/workflows/lint.yml` runs rustfmt and clippy.
 
 ## e2e.py
@@ -46,8 +47,9 @@ from the escapes. It covers:
 In the last three, the desktop's own Ctrl+Alt+T opens a terminal that runs a
 typed command. `WLDK_E2E_DESKTOPS=0` skips them.
 
-The Hyprland part needs a DRM device the test user can open, hence
-`--device` and `--group-add keep-groups`; without one it is skipped.
+The Plasma and Hyprland parts need a DRM device the test user can open,
+hence `--device` and `--group-add keep-groups`; without one they are
+skipped. For Plasma, `--device /dev/udmabuf` will do instead.
 Rootless podman honours `keep-groups` with the crun runtime only: if yours
 uses runc, add `--runtime crun` to `podman run`.
 

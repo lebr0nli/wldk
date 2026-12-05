@@ -9,8 +9,9 @@ its effect inside the desktop (a file a shell writes, which window is
 focused).
 
 Needs wldk, grim, wlr-randr, swaymsg, xrandr, hyprctl and the example
-sessions on PATH: the wldk-test image. The Hyprland phase also needs a DRM
-device the test user can open, and is skipped without one.
+sessions on PATH: the wldk-test image. The Plasma and Hyprland phases also
+need a DRM device the test user can open (for Plasma, /dev/udmabuf will
+do), and are skipped without one.
 Set WLDK_E2E_SSH=1 to also attach through `ssh dev@127.0.0.1`, and
 WLDK_E2E_DESKTOPS=0 to skip the (slow) Xfce, Plasma and Hyprland phases.
 """
@@ -659,8 +660,19 @@ def x11_desktop(out_file):
     wldk("-s", name, "stop")
 
 
+def drm_device():
+    """Whether the test user can open a DRM device."""
+    nodes = glob.glob("/dev/dri/*")
+    return any(os.access(n, os.R_OK | os.W_OK) for n in nodes if not os.path.isdir(n))
+
+
 def plasma_desktop(out_file):
     log("phase 10: Plasma: -- plasma-session")
+    # KWin 6.8 draws only for a device the monitor names: a DRM device, or
+    # /dev/udmabuf when there is none.
+    if not drm_device() and not os.access("/dev/udmabuf", os.R_OK | os.W_OK):
+        log("     skipped: no DRM device or /dev/udmabuf to open here")
+        return
     name = "e2e-plasma"
     # Plasma must not depend on an earlier X session having made this.
     subprocess.run(["rm", "-rf", "/tmp/.X11-unix"], capture_output=True)
@@ -712,8 +724,7 @@ def hypr_display(session):
 
 def hyprland_desktop(out_file):
     log("phase 11: Hyprland: -- hyprland-session")
-    nodes = glob.glob("/dev/dri/*")
-    if not any(os.access(n, os.R_OK | os.W_OK) for n in nodes if not os.path.isdir(n)):
+    if not drm_device():
         log("     skipped: no DRM device to open here")
         return
     name = "e2e-hypr"
