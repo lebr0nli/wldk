@@ -66,6 +66,10 @@ wldk list                                   running sessions and their commands
 wldk stop [-s NAME]                         end a session and everything in it
 wldk status [-s NAME]                       its display variables
 wldk screenshot [-s NAME] FILE              its screen as a PNG, once it settles
+wldk click [-s NAME] X Y                    click there, in the screen's pixels
+wldk type [-s NAME] TEXT                    type text
+wldk key [-s NAME] KEY...                   press keys: ctrl+l, Return, alt+F4
+wldk scroll [-s NAME] X Y DIRECTION [N]     scroll the wheel there
 ```
 
 `wldk --help` lists the options: frame-rate cap, watch only, scale, tile

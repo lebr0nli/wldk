@@ -3,7 +3,7 @@
 use crate::input::{Button, KeyEvent, KeyKind, MouseEvent, ALT, CTRL, SHIFT, SUPER};
 use crate::keymap::{functional_key, modifier_key, Keymaps};
 use crate::log;
-use anyhow::Result;
+use anyhow::{bail, Context, Result};
 use std::collections::HashMap;
 use std::io::Write;
 use std::os::fd::AsFd;
@@ -280,6 +280,44 @@ impl Injector {
         Ok(())
     }
 
+    /// Press and release keys named as xdotool names them, modifiers joined
+    /// with +: ctrl+l, Return, alt+F4. All are looked up before any is sent.
+    pub fn keys(&mut self, keys: &[String]) -> Result<()> {
+        let mut taps = Vec::new();
+        for combo in keys {
+            let mut parts: Vec<&str> = combo.split('+').collect();
+            let name = parts.pop().expect("split yields one at least");
+            let mut mods = 0;
+            for m in parts {
+                mods |= match m.to_ascii_lowercase().as_str() {
+                    "ctrl" | "control" => CTRL,
+                    "shift" => SHIFT,
+                    "alt" => ALT,
+                    "super" => SUPER,
+                    _ => bail!("{combo:?}: no modifier {m:?} (ctrl, shift, alt, super)"),
+                };
+            }
+            let (k, sh) = self
+                .km
+                .named_key(name)
+                .with_context(|| format!("{combo:?}: no key {name:?} on the US keymap"))?;
+            taps.push((k, mods | if sh { SHIFT } else { 0 }));
+        }
+        for (k, mods) in taps {
+            let pressed = self.hold_mods(mods);
+            self.send_key(k, PRESSED);
+            self.send_key(k, RELEASED);
+            self.let_go_mods(pressed);
+        }
+        Ok(())
+    }
+
+    /// Whether `text` types on the base keymap (see `text`).
+    pub fn can_type(&self, text: &str) -> bool {
+        text.chars()
+            .all(|c| c == '\0' || self.km.char_key(c).is_some())
+    }
+
     /// Type text on the base keymap, or not at all when some of it is off
     /// the keymap (never part of it: `rm 中/x` must not become `rm /x`). A
     /// nested desktop reads keys with a keymap of its own, so a keymap of
@@ -287,7 +325,7 @@ impl Injector {
     pub fn text(&mut self, text: &str) -> Result<()> {
         let text = text.replace("\r\n", "\n");
         let chars: Vec<char> = text.chars().filter(|&c| c != '\0').collect();
-        if !chars.iter().all(|&c| self.km.char_key(c).is_some()) {
+        if !self.can_type(&text) {
             log!("text: {} characters, some off the US keymap; not typed (use the desktop's input method)", chars.len());
             return Ok(());
         }

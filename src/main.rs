@@ -1,5 +1,6 @@
 //! wldk: Wayland display over the kitty graphics protocol.
 
+mod act;
 mod app;
 mod inject;
 mod input;
@@ -11,9 +12,11 @@ mod shot;
 mod term;
 mod wl;
 
+use act::Action;
 use anyhow::{bail, Context, Result};
 use clap::builder::styling::{AnsiColor, Effects, Styles};
-use clap::{Args, Parser, Subcommand};
+use clap::{Args, Parser, Subcommand, ValueEnum};
+use input::Button;
 use session::{Command, Paths};
 use std::io::Write;
 use std::path::PathBuf;
@@ -87,6 +90,39 @@ enum Cmd {
         #[arg(long, default_value_t = 5000)]
         timeout: u64,
     },
+    /// Click at X, Y: the screen's pixels, as in a screenshot.
+    Click {
+        x: u32,
+        y: u32,
+        #[arg(long, value_enum, default_value = "left")]
+        button: ClickButton,
+    },
+    /// Type TEXT, as a US keyboard would.
+    ///
+    /// Text with a character a US keyboard cannot type is refused whole.
+    Type {
+        #[arg(allow_hyphen_values = true)]
+        text: String,
+    },
+    /// Press keys, named as for xdotool: ctrl+l, Return, alt+F4.
+    ///
+    /// A key is a character or an xkb keysym name (Return, Escape, Tab,
+    /// BackSpace, Delete, Left, Page_Up, F5, plus...), after the modifiers it
+    /// goes with, joined with +: ctrl, shift, alt, super. Several keys are
+    /// pressed one after another.
+    Key {
+        #[arg(required = true, allow_hyphen_values = true)]
+        keys: Vec<String>,
+    },
+    /// Scroll the wheel N notches at X, Y.
+    Scroll {
+        x: u32,
+        y: u32,
+        #[arg(value_enum)]
+        direction: Direction,
+        #[arg(default_value_t = 1, value_name = "N")]
+        notches: u32,
+    },
     /// A session's virtual monitor, running COMMAND (used by wldk itself).
     #[command(name = "__monitor", hide = true)]
     Monitor {
@@ -101,6 +137,21 @@ enum Cmd {
         #[arg(last = true, required = true)]
         command: Vec<String>,
     },
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+enum ClickButton {
+    Left,
+    Right,
+    Middle,
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+enum Direction {
+    Up,
+    Down,
+    Left,
+    Right,
 }
 
 #[derive(Args)]
@@ -197,6 +248,30 @@ fn real_main(cli: Cli) -> Result<ExitCode> {
                 println!("DISPLAY={d}");
             }
             return Ok(ExitCode::SUCCESS);
+        }
+        Some(Cmd::Click { x, y, button }) => {
+            let button = match button {
+                ClickButton::Left => Button::Left,
+                ClickButton::Right => Button::Right,
+                ClickButton::Middle => Button::Middle,
+            };
+            return send_input(name, Action::Click(x, y, button));
+        }
+        Some(Cmd::Type { text }) => return send_input(name, Action::Type(text)),
+        Some(Cmd::Key { keys }) => return send_input(name, Action::Keys(keys)),
+        Some(Cmd::Scroll {
+            x,
+            y,
+            direction,
+            notches,
+        }) => {
+            let wheel = match direction {
+                Direction::Up => Button::WheelUp,
+                Direction::Down => Button::WheelDown,
+                Direction::Left => Button::WheelLeft,
+                Direction::Right => Button::WheelRight,
+            };
+            return send_input(name, Action::Scroll(x, y, wheel, notches));
         }
         Some(Cmd::Screenshot {
             file,
@@ -300,6 +375,15 @@ fn real_main(cli: Cli) -> Result<ExitCode> {
         return Err(e);
     }
     eprintln!("wldk: detached; session {name} keeps running (`wldk -s {name} stop` ends it)");
+    Ok(ExitCode::SUCCESS)
+}
+
+/// Input for session `name`, from the command line.
+fn send_input(name: &str, action: Action) -> Result<ExitCode> {
+    let Some(r) = session::find(&Paths::new(name)?) else {
+        bail!("session {name} is not running")
+    };
+    act::run(&r.socket, &action)?;
     Ok(ExitCode::SUCCESS)
 }
 

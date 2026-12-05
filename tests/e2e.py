@@ -589,11 +589,40 @@ def wayland_desktop(out_file, logf):
     check(read_png(shot)[:2] == size, "and the screen saved as it was")
     r = subprocess.run(["wldk", "-s", SESSION, "screenshot", "-", "--settle", "0"], capture_output=True)
     check(r.returncode == 0 and read_png(r.stdout)[:2] == size, "--settle 0 to stdout: the screen at once")
-    os.unlink(shot)
     swaymsg('[app_id="^e2e-"]', "kill")
     end = time.time() + 10
     while time.time() < end and len(windows()) != before:
         time.sleep(0.1)
+    log("phase 5c: wldk click, type, key and scroll")
+    wldk("-s", SESSION, "click", "250", "300")
+    end = time.time() + 5
+    while time.time() < end and focused_rect()["x"] >= 500:
+        time.sleep(0.1)
+    check(focused_rect()["x"] < 500, "wldk click focuses the left window")
+    cli_file = f"/tmp/wldk-e2e-cli-{os.getpid()}"
+    wldk("-s", SESSION, "type", "echo nope")
+    wldk("-s", SESSION, "key", "ctrl+u")
+    wldk("-s", SESSION, "type", f"echo 'Typed: Wldk!' > {cli_file}")
+    wldk("-s", SESSION, "key", "Return")
+    wait_file(cli_file, "Typed: Wldk!\n")
+    os.unlink(cli_file)
+    wldk("-s", SESSION, "type", "seq 200")
+    wldk("-s", SESSION, "key", "Return")
+
+    def picture():
+        wldk("-s", SESSION, "screenshot", shot)
+        return read_png(shot)
+    bottom = picture()
+    wldk("-s", SESSION, "scroll", "250", "300", "up", "5")
+    up = picture()
+    wldk("-s", SESSION, "scroll", "250", "300", "down", "5")
+    check(up != bottom and picture() == bottom, "wldk scroll scrolls up, and back down")
+    os.unlink(shot)
+    for args, want in ((["key", "ctrl+NoSuchKey"], 'no key "NoSuchKey"'),
+                       (["type", "\u4e2d"], "US keymap"),
+                       (["click", "1000", "0"], "off the screen, which is 1000x600")):
+        r = wldk("-s", SESSION, *args, check=False)
+        check(r.returncode == 1 and want in r.stderr, f"wldk {' '.join(args)}: refused ({r.stderr.strip()!r})")
 
     # 6. Legacy terminal, reattached without a command.
     log("phase 6: legacy terminal (no kitty keyboard, cell mouse), `wldk -s e2e`")

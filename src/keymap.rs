@@ -15,6 +15,8 @@ pub struct Keymaps {
     pub base: String,
     /// char -> (evdev code, needs shift)
     chars: HashMap<char, (u32, bool)>,
+    /// keysym -> (evdev code, needs shift)
+    syms: HashMap<u32, (u32, bool)>,
     shift: u32,
     ctrl: u32,
     alt: u32,
@@ -35,6 +37,7 @@ impl Keymaps {
         )
         .ok_or_else(|| anyhow!("cannot compile the US keymap (is xkeyboard-config installed?)"))?;
         let mut chars = HashMap::new();
+        let mut syms = HashMap::new();
         let (min, max) = (km.min_keycode().raw(), km.max_keycode().raw());
         // Levels 0 and 1 (plain, shift); lowest keycode wins, so the main
         // block beats the keypad.
@@ -45,6 +48,8 @@ impl Keymaps {
                     continue;
                 }
                 for &sym in km.key_get_syms_by_level(key, 0, level) {
+                    syms.entry(sym.raw())
+                        .or_insert((kc - EVDEV_OFFSET, level == 1));
                     let u = xkb::keysym_to_utf32(sym);
                     if let Some(c) = char::from_u32(u).filter(|_| u != 0) {
                         chars.entry(c).or_insert((kc - EVDEV_OFFSET, level == 1));
@@ -66,6 +71,7 @@ impl Keymaps {
             alt: mask(xkb::MOD_NAME_ALT)?,
             logo: mask(xkb::MOD_NAME_LOGO)?,
             chars,
+            syms,
         })
     }
 
@@ -93,6 +99,25 @@ impl Keymaps {
             '\n' | '\r' => Some((KEY_ENTER, false)),
             _ => self.chars.get(&c).copied(),
         }
+    }
+
+    /// A key by name, as xdotool names them: a character, or an xkb keysym
+    /// name (Return, F5, Page_Up, plus), in any case if need be.
+    pub fn named_key(&self, name: &str) -> Option<(u32, bool)> {
+        let mut chars = name.chars();
+        if let (Some(c), None) = (chars.next(), chars.next()) {
+            return self.char_key(c);
+        }
+        let name = match name.to_ascii_lowercase().as_str() {
+            "enter" => "Return",
+            "esc" => "Escape",
+            _ => name,
+        };
+        let sym = match xkb::keysym_from_name(name, xkb::KEYSYM_NO_FLAGS) {
+            s if s.raw() == 0 => xkb::keysym_from_name(name, xkb::KEYSYM_CASE_INSENSITIVE),
+            s => s,
+        };
+        self.syms.get(&sym.raw()).copied()
     }
 }
 
@@ -226,5 +251,13 @@ mod tests {
         assert_eq!(k.char_key('中'), None);
         assert_eq!(k.mask(SHIFT | CTRL), 0b101);
         assert_eq!(k.mask(SUPER), 1 << 6);
+        assert_eq!(k.named_key("Return"), Some((28, false)));
+        assert_eq!(k.named_key("enter"), Some((28, false)));
+        assert_eq!(k.named_key("F5"), Some((63, false)));
+        assert_eq!(k.named_key("page_up"), Some((104, false)));
+        assert_eq!(k.named_key("plus"), Some((13, true)));
+        assert_eq!(k.named_key("L"), Some((38, true)));
+        assert_eq!(k.named_key("/"), Some((53, false)));
+        assert_eq!(k.named_key("NoSuchKey"), None);
     }
 }
