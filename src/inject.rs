@@ -257,7 +257,7 @@ impl Injector {
                     None
                 }
             }
-        } else if let Some(c) = char::from_u32(ev.code) {
+        } else if let Some(c) = char::from_u32(if plain { ev.code } else { ev.shortcut_key() }) {
             match self.km.char_key(c) {
                 Some((k, sh)) => Some((k, mods | if sh { SHIFT } else { 0 })),
                 None => {

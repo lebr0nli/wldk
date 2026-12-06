@@ -217,7 +217,7 @@ pub fn modifier_key(code: u32) -> Option<(u32, u8)> {
 
 /// Is this event the "leave wldk" chord (Ctrl-\)?
 pub fn is_quit(ev: &input::KeyEvent) -> bool {
-    ev.code == '\\' as u32
+    ev.shortcut_key() == '\\' as u32
         && ev.mods & (SHIFT | ALT | CTRL | SUPER) == CTRL
         && matches!(ev.kind, input::KeyKind::Press | input::KeyKind::Tap)
 }

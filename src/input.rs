@@ -48,6 +48,21 @@ pub struct KeyEvent {
     pub kind: KeyKind,
     /// The text the key produced, when the terminal reports it (kitty flag 16).
     pub text: Option<String>,
+    /// The key in its place on a US keyboard, when that is another (kitty
+    /// flag 4, the base layout key).
+    pub base: Option<u32>,
+}
+
+impl KeyEvent {
+    /// The key a shortcut means: this one, or, when it is off ASCII (Ctrl
+    /// and the C key with a Russian or Zhuyin layout), the key in its place
+    /// on a US keyboard, as GTK and Qt match shortcuts.
+    pub fn shortcut_key(&self) -> u32 {
+        match self.base {
+            Some(base) if self.code > 0x7f => base,
+            _ => self.code,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -206,6 +221,7 @@ impl Parser {
             mods,
             kind: KeyKind::Tap,
             text: None,
+            base: None,
         }
     }
 
@@ -393,11 +409,13 @@ impl Parser {
                     mods: mods | SHIFT,
                     kind,
                     text: None,
+                    base: None,
                 }))
             }
             (None, b"", b'u') => {
                 let mut sub = fields.first()?.split(':');
                 let code: u32 = sub.next()?.parse().ok()?;
+                let base = sub.nth(1).and_then(|b| b.parse().ok());
                 let (mods, kind) = self.mods_kind(fields.get(1).copied());
                 let text: Option<String> = fields.get(2).and_then(|t| {
                     let s: String = t
@@ -411,6 +429,7 @@ impl Parser {
                     mods,
                     kind,
                     text,
+                    base,
                 }))
             }
             (None, b"", b'~') => {
@@ -436,6 +455,7 @@ impl Parser {
                     mods,
                     kind,
                     text: None,
+                    base: None,
                 }))
             }
             (
@@ -462,6 +482,7 @@ impl Parser {
                     mods,
                     kind,
                     text: None,
+                    base: None,
                 }))
             }
             _ => None,
@@ -605,6 +626,7 @@ mod tests {
             mods,
             kind,
             text: None,
+            base: None,
         })
     }
 
@@ -685,14 +707,16 @@ mod tests {
                     code: 97,
                     mods: 0,
                     kind: KeyKind::Press,
-                    text: Some("a".into())
+                    text: Some("a".into()),
+                    base: None,
                 }),
                 key(97, 0, KeyKind::Release),
                 Event::Key(KeyEvent {
                     code: 97,
                     mods: SHIFT,
                     kind: KeyKind::Press,
-                    text: Some("A".into())
+                    text: Some("A".into()),
+                    base: None,
                 }),
                 key(57441, SHIFT, KeyKind::Press),
                 key(keys::UP, 0, KeyKind::Release),
@@ -703,6 +727,24 @@ mod tests {
         assert_eq!(
             p.feed(b"\x1b[49:33;2:2u"),
             vec![key(49, SHIFT, KeyKind::Repeat)]
+        );
+        // Ctrl and the C key with a Zhuyin and a Russian layout, and with
+        // AZERTY Ctrl and the key that types a, on the US Q key.
+        let ev = p.feed(b"\x1b[12559::99;5u\x1b[1089::99;5u\x1b[97::113;5u");
+        let shortcut: Vec<_> = ev
+            .iter()
+            .map(|e| match e {
+                Event::Key(k) => (k.code, k.base, k.shortcut_key()),
+                _ => panic!("{e:?}"),
+            })
+            .collect();
+        assert_eq!(
+            shortcut,
+            [
+                (12559, Some(99), 99),
+                (1089, Some(99), 99),
+                (97, Some(113), 97)
+            ]
         );
     }
 

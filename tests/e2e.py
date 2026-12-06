@@ -726,6 +726,10 @@ def single_app(out_file):
     t.send(kitty_type("a") + "\u5b57".encode() + kitty_type("b\n"))
     t.send("\x1b[200~\u8cbc\u4e0a \u4e2d\x1b[201~".encode() + kitty_type("\n"))
     wait_file(ime_file, "\u4e2d\u6587-\u00e9 ok\na\u5b57b\n\u8cbc\u4e0a \u4e2d\n")
+    # Ctrl and the U key with a Zhuyin layout, which reports the key as
+    # U+3127: Ctrl-U all the same, which kills the line.
+    t.send(kitty_type("xy") + b"\x1b[12583::117;5u\x1b[12583::117;5:3u" + kitty_type("z\n"))
+    wait_file(ime_file, "\u4e2d\u6587-\u00e9 ok\na\u5b57b\n\u8cbc\u4e0a \u4e2d\nz\n")
     quit_wldk(t)
     wldk("-s", name, "stop")
     os.unlink(ime_file)
