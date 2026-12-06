@@ -42,6 +42,8 @@ from the escapes. It covers:
     that keeps changing exits 2 after the timeout;
   - `wldk click`, `type`, `key` and `scroll`, also what they refuse;
   - the desktop exiting by itself.
+- **A single app (foot):** text off the US keymap, through the input method,
+  from `wldk type` and attached, in order with the keys around it.
 - **Xfce under `--x11`:** the X screen follows resizes, also while detached.
 - **Plasma:** comes up and follows a resize.
 - **Hyprland:** its own monitor takes the pane's size and follows a resize,

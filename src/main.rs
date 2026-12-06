@@ -2,6 +2,7 @@
 
 mod act;
 mod app;
+mod ime;
 mod inject;
 mod input;
 mod keymap;
@@ -103,7 +104,9 @@ enum Cmd {
     },
     /// Type TEXT, as a US keyboard would.
     ///
-    /// Text with a character a US keyboard cannot type is refused whole.
+    /// Text a US keyboard cannot type goes whole to the focused text field,
+    /// through text-input, or is refused whole if none takes it: a nested
+    /// desktop never does.
     Type {
         #[arg(allow_hyphen_values = true)]
         text: String,

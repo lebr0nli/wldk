@@ -1,5 +1,6 @@
 //! Terminal events -> virtual pointer and virtual keyboard requests.
 
+use crate::ime::Ime;
 use crate::input::{Button, KeyEvent, KeyKind, MouseEvent, ALT, CTRL, SHIFT, SUPER};
 use crate::keymap::{functional_key, modifier_key, Keymaps};
 use crate::log;
@@ -36,6 +37,8 @@ fn mod_key(bit: u8) -> u32 {
 pub struct Injector {
     pointer: ZwlrVirtualPointerV1,
     keyboard: ZwpVirtualKeyboardV1,
+    /// For text off the keymap.
+    ime: Option<Ime>,
     km: Keymaps,
     buttons: Vec<u32>,
     /// Pressed keys: terminal key code -> (evdev code we pressed for it,
@@ -58,12 +61,14 @@ impl Injector {
     pub fn new(
         pointer: ZwlrVirtualPointerV1,
         keyboard: ZwpVirtualKeyboardV1,
+        ime: Option<Ime>,
         kitty: bool,
     ) -> Result<Injector> {
         let km = Keymaps::new()?;
         let inj = Injector {
             pointer,
             keyboard,
+            ime,
             km,
             buttons: Vec::new(),
             keys: HashMap::new(),
@@ -318,18 +323,26 @@ impl Injector {
             .all(|c| c == '\0' || self.km.char_key(c).is_some())
     }
 
-    /// Type text on the base keymap, or not at all when some of it is off
-    /// the keymap (never part of it: `rm 中/x` must not become `rm /x`). A
-    /// nested desktop reads keys with a keymap of its own, so a keymap of
-    /// ours that held such characters would type other keys there.
-    pub fn text(&mut self, text: &str) -> Result<()> {
-        let text = text.replace("\r\n", "\n");
-        let chars: Vec<char> = text.chars().filter(|&c| c != '\0').collect();
+    /// Type text on the base keymap, or, when some of it is off the keymap,
+    /// commit it whole through the input method. Returns false when it is
+    /// neither: no text field takes text input. Never part of it: `rm 中/x`
+    /// must not become `rm /x`. (A keymap of ours that held such characters
+    /// would type other keys in a nested desktop, which reads keys with a
+    /// keymap of its own.)
+    pub fn text(&mut self, text: &str) -> Result<bool> {
+        let text = text.replace("\r\n", "\n").replace('\0', "");
         if !self.can_type(&text) {
-            log!("text: {} characters, some off the US keymap; not typed (use the desktop's input method)", chars.len());
-            return Ok(());
+            let n = text.chars().count();
+            if let Some(ime) = &self.ime {
+                if ime.commit(&text)? {
+                    log!("text: {n} characters, some off the US keymap; committed");
+                    return Ok(true);
+                }
+            }
+            log!("text: {n} characters, some off the US keymap, and no text field takes text input; not typed");
+            return Ok(false);
         }
-        for &c in &chars {
+        for c in text.chars() {
             let (k, sh) = self.km.char_key(c).expect("checked above");
             let pressed = self.hold_mods(if sh { SHIFT } else { 0 });
             self.send_key(k, PRESSED);
@@ -337,7 +350,7 @@ impl Injector {
             self.let_go_mods(pressed);
         }
         self.set_mods(self.held | self.extra);
-        Ok(())
+        Ok(true)
     }
 
     /// Let go of everything: leaving, or the terminal lost focus.

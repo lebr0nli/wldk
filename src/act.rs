@@ -3,6 +3,7 @@
 //! sends it.
 
 use crate::app;
+use crate::ime::Ime;
 use crate::inject::Injector;
 use crate::input::{Button, MouseEvent};
 use crate::wl;
@@ -45,7 +46,8 @@ pub fn run(socket: &Path, action: &Action) -> Result<()> {
     let (w, h) = st.output_size.context("the virtual monitor has no mode")?;
     let pointer = vp.create_virtual_pointer_with_output(Some(&seat), Some(&output), &qh, ());
     let keyboard = vk.create_virtual_keyboard(&seat, &qh, ());
-    let mut inj = Injector::new(pointer, keyboard, false)?;
+    let ime = Ime::new(&conn, &globals, &qh, &seat);
+    let mut inj = Injector::new(pointer, keyboard, ime, false)?;
 
     let at = |x: u32, y: u32| -> Result<()> {
         if x >= w as u32 || y >= h as u32 {
@@ -75,10 +77,9 @@ pub fn run(socket: &Path, action: &Action) -> Result<()> {
             }
         }
         Action::Type(text) => {
-            if !inj.can_type(text) {
-                bail!("the text holds characters the US keymap cannot type");
+            if !inj.text(text)? {
+                bail!("the text holds characters the US keymap cannot type, and no text field takes text input");
             }
-            inj.text(text)?;
         }
         Action::Keys(keys) => inj.keys(keys)?,
     }

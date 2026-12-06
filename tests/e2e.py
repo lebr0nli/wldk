@@ -507,8 +507,8 @@ def wayland_desktop(out_file, logf):
     t.pump(0.5)
     t.send(kitty_type(f"echo Wldk-OK:$((6*7)) > {out_file}\n"))
     wait_file(out_file, "Wldk-OK:42\n")
-    # A nested compositor reads keys with its own (US) keymap: text off it
-    # is not typed at all, never in part.
+    # A nested compositor reads keys with its own (US) keymap and takes no
+    # text-input: text off the keymap is not typed at all, never in part.
     t.send(kitty_type("echo ") + "中文-é".encode() + kitty_type(f"x >> {out_file}\n"))
     t.send(f"\x1b[200~echo 中 >> {out_file}\x1b[201~".encode() + kitty_type("\n"))
     wait_file(out_file, "Wldk-OK:42\nx\n")
@@ -707,6 +707,30 @@ def wayland_desktop(out_file, logf):
     shutil.rmtree(cfg)
 
 
+def single_app(out_file):
+    log("phase 8b: a single app, foot: text off the US keymap through the input method")
+    name = "e2e-ime"
+    ime_file = out_file + ".ime"
+    # foot, with the fonts and the PATH sway-session gives it.
+    env = f'eval "$(grep ^export {shutil.which("sway-session")})"'
+    t = FakeTerm(["wldk", "-s", name, "--", "sh", "-c", f'{env}; exec foot sh -c "cat > {ime_file}"'],
+                 100, 30, 10, 20)
+    t.wait(lambda: t.canvas()[3] == 1000 * 600, 30, "first picture covers the pane")
+    # Refused, typing nothing, until foot has the focus.
+    end = time.time() + 20
+    while time.time() < end and wldk("-s", name, "type", "\u4e2d\u6587-\u00e9 ok\n", check=False).returncode:
+        time.sleep(0.2)
+    wait_file(ime_file, "\u4e2d\u6587-\u00e9 ok\n")
+    # Attached: what the terminal's input method commits, in order with the
+    # keys around it, and a paste.
+    t.send(kitty_type("a") + "\u5b57".encode() + kitty_type("b\n"))
+    t.send("\x1b[200~\u8cbc\u4e0a \u4e2d\x1b[201~".encode() + kitty_type("\n"))
+    wait_file(ime_file, "\u4e2d\u6587-\u00e9 ok\na\u5b57b\n\u8cbc\u4e0a \u4e2d\n")
+    quit_wldk(t)
+    wldk("-s", name, "stop")
+    os.unlink(ime_file)
+
+
 def x11_desktop(out_file):
     log("phase 9: X11 desktop: --x11 -- xfce-session")
     name = "e2e-x11"
@@ -840,12 +864,13 @@ def hyprland_desktop(out_file):
 
 
 def main():
-    for s in (SESSION, "e2e-bad", "e2e-fd", "e2e-left", "e2e-x11", "e2e-plasma", "e2e-hypr"):
+    for s in (SESSION, "e2e-bad", "e2e-fd", "e2e-left", "e2e-ime", "e2e-x11", "e2e-plasma", "e2e-hypr"):
         wldk("-s", s, "stop")
     out_file = f"/tmp/wldk-e2e-{os.getpid()}"
     logf = f"/tmp/wldk-e2e-{os.getpid()}.log"
     cli_rules()
     wayland_desktop(out_file, logf)
+    single_app(out_file)
     if os.environ.get("WLDK_E2E_DESKTOPS", "1") == "1":
         x11_desktop(out_file)
         plasma_desktop(out_file)

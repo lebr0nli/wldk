@@ -86,9 +86,10 @@ is wldk's, `command.log` what your command writes.
 
 ## Limits
 
-- **Text the US keymap cannot type** (CJK, accents, an IME commit) is not
-  typed into a nested desktop, which reads keys with a keymap of its own.
-  Use the desktop's own input method (fcitx5, ibus).
+- **Text the US keymap cannot type** (CJK, accents, an IME commit) reaches
+  a single app through text-input, if the app takes it (GTK, Qt and foot
+  do), but not a nested desktop, which reads keys with a keymap of its own.
+  There, use the desktop's own input method (fcitx5, ibus).
 - **A desktop must be able to run nested**, as a window in another Wayland
   compositor: sway, Plasma and Hyprland can.
 - **An X11-only app needs `--x11`**, and its windows get no title bars and

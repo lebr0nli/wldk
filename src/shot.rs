@@ -10,14 +10,11 @@ use crate::app;
 use crate::render::Frame;
 use crate::wl::{self, CapState, ShmBuffer};
 use anyhow::{bail, Context, Result};
-use rustix::event::{poll, PollFd, PollFlags};
-use std::io::{ErrorKind, Write};
+use std::io::Write;
 use std::path::Path;
 use std::time::{Duration, Instant};
-use wayland_client::backend::WaylandError;
 use wayland_client::globals::registry_queue_init;
 use wayland_client::protocol::{wl_output, wl_shm};
-use wayland_client::EventQueue;
 use wayland_protocols_wlr::screencopy::v1::client::zwlr_screencopy_manager_v1::ZwlrScreencopyManagerV1;
 
 /// The screen of the monitor on `socket` as a PNG, once nothing changed for
@@ -53,8 +50,8 @@ pub fn run(socket: &Path, settle: Duration, timeout: Duration) -> Result<(Vec<u8
             Some(t) => (t + settle).min(deadline),
             None => deadline,
         };
-        wait(&mut queue, &mut st, until, |c| {
-            c.buffer_done || c.state == CapState::Failed
+        app::wait(&mut queue, &mut st, until, |s| {
+            s.cap.buffer_done || s.cap.state == CapState::Failed
         })?;
         if st.cap.buffer_done && st.cap.state != CapState::Failed {
             let (w, h, stride) = st
@@ -72,8 +69,8 @@ pub fn run(socket: &Path, settle: Duration, timeout: Duration) -> Result<(Vec<u8
             } else {
                 frame.copy(buffer);
             }
-            wait(&mut queue, &mut st, until, |c| {
-                matches!(c.state, CapState::Ready | CapState::Failed)
+            app::wait(&mut queue, &mut st, until, |s| {
+                matches!(s.cap.state, CapState::Ready | CapState::Failed)
             })?;
         }
         frame.destroy();
@@ -111,42 +108,6 @@ pub fn run(socket: &Path, settle: Duration, timeout: Duration) -> Result<(Vec<u8
         data: b.data(),
     };
     Ok((png(&frame)?, settled))
-}
-
-/// Read events until `done` holds, or until `until`.
-fn wait(
-    queue: &mut EventQueue<wl::State>,
-    st: &mut wl::State,
-    until: Instant,
-    done: impl Fn(&wl::Capture) -> bool,
-) -> Result<()> {
-    loop {
-        queue.dispatch_pending(st)?;
-        let left = until.saturating_duration_since(Instant::now());
-        if done(&st.cap) || left.is_zero() {
-            return Ok(());
-        }
-        queue.flush()?;
-        let Some(guard) = queue.prepare_read() else {
-            continue;
-        };
-        let readable = {
-            let fd = guard.connection_fd();
-            let mut fds = [PollFd::new(&fd, PollFlags::IN)];
-            match poll(&mut fds, Some(&app::timespec(left))) {
-                Ok(_) | Err(rustix::io::Errno::INTR) => {}
-                Err(e) => return Err(e.into()),
-            }
-            !fds[0].revents().is_empty()
-        };
-        if readable {
-            match guard.read() {
-                Ok(_) => {}
-                Err(WaylandError::Io(e)) if e.kind() == ErrorKind::WouldBlock => {}
-                Err(e) => bail!("lost the virtual monitor: {e}"),
-            }
-        }
-    }
 }
 
 /// A frame as an RGB PNG, rows unfiltered.

@@ -12,6 +12,7 @@ use wayland_client::{
 use wayland_protocols::wp::linux_dmabuf::zv1::client::{
     zwp_linux_dmabuf_feedback_v1, zwp_linux_dmabuf_v1,
 };
+use wayland_protocols_misc::zwp_input_method_v2::client::zwp_input_method_manager_v2;
 use wayland_protocols_misc::zwp_virtual_keyboard_v1::client::{
     zwp_virtual_keyboard_manager_v1, zwp_virtual_keyboard_v1,
 };
@@ -320,5 +321,6 @@ delegate_noop!(State: zwlr_virtual_pointer_manager_v1::ZwlrVirtualPointerManager
 delegate_noop!(State: zwlr_virtual_pointer_v1::ZwlrVirtualPointerV1);
 delegate_noop!(State: zwp_virtual_keyboard_manager_v1::ZwpVirtualKeyboardManagerV1);
 delegate_noop!(State: zwp_virtual_keyboard_v1::ZwpVirtualKeyboardV1);
+delegate_noop!(State: zwp_input_method_manager_v2::ZwpInputMethodManagerV2);
 delegate_noop!(State: zwlr_output_configuration_head_v1::ZwlrOutputConfigurationHeadV1);
 delegate_noop!(State: ignore zwlr_output_mode_v1::ZwlrOutputModeV1);

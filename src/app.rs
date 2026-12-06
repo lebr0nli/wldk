@@ -2,6 +2,7 @@
 //! the signals; a writer thread owns stdout so a slow link never stalls
 //! input.
 
+use crate::ime::Ime;
 use crate::inject::Injector;
 use crate::input::{self, Event, Reply};
 use crate::render::{self, Damage, Encoder, Frame, Layout, Pane};
@@ -374,7 +375,7 @@ pub fn run(socket: &Path, opts: &Options) -> Result<()> {
             .context("the virtual monitor offers no virtual keyboard")?;
         let pointer = vp.create_virtual_pointer_with_output(Some(&seat), Some(&output), &qh, ());
         let keyboard = vk.create_virtual_keyboard(&seat, &qh, ());
-        Some((pointer, keyboard))
+        Some((pointer, keyboard, Ime::new(&conn, &globals, &qh, &seat)))
     } else {
         None
     };
@@ -431,7 +432,7 @@ pub fn run(socket: &Path, opts: &Options) -> Result<()> {
     parser.kitty_events = kitty;
 
     let inj = match inj_parts {
-        Some((p, k)) => Some(Injector::new(p, k, kitty)?),
+        Some((p, k, ime)) => Some(Injector::new(p, k, ime, kitty)?),
         None => None,
     };
     let cell_px = caps.cell.or_else(|| {
@@ -513,7 +514,7 @@ pub fn hold_seat() -> Result<()> {
     let pointer = vp.create_virtual_pointer(Some(&seat), &qh, ());
     let keyboard = vk.create_virtual_keyboard(&seat, &qh, ());
     // Uploads the keymap; the devices themselves outlive this value.
-    drop(Injector::new(pointer, keyboard, false)?);
+    drop(Injector::new(pointer, keyboard, None, false)?);
     let mut st = wl::State::default();
     queue.roundtrip(&mut st)?;
     // Keep reading, so the monitor never finds our socket full.
@@ -566,6 +567,42 @@ fn probe(parser: &mut input::Parser) -> Result<Caps> {
                     caps.device_attributes = true;
                     return Ok(caps);
                 }
+            }
+        }
+    }
+}
+
+/// Read events into `st` until `done` holds of it, or until `until`.
+pub fn wait<S>(
+    queue: &mut EventQueue<S>,
+    st: &mut S,
+    until: Instant,
+    done: impl Fn(&S) -> bool,
+) -> Result<()> {
+    loop {
+        queue.dispatch_pending(st)?;
+        let left = until.saturating_duration_since(Instant::now());
+        if done(st) || left.is_zero() {
+            return Ok(());
+        }
+        queue.flush()?;
+        let Some(guard) = queue.prepare_read() else {
+            continue;
+        };
+        let readable = {
+            let fd = guard.connection_fd();
+            let mut fds = [PollFd::new(&fd, PollFlags::IN)];
+            match poll(&mut fds, Some(&timespec(left))) {
+                Ok(_) | Err(rustix::io::Errno::INTR) => {}
+                Err(e) => return Err(e.into()),
+            }
+            !fds[0].revents().is_empty()
+        };
+        if readable {
+            match guard.read() {
+                Ok(_) => {}
+                Err(WaylandError::Io(e)) if e.kind() == ErrorKind::WouldBlock => {}
+                Err(e) => bail!("lost the virtual monitor: {e}"),
             }
         }
     }
@@ -979,11 +1016,17 @@ impl App<'_> {
     }
 
     fn type_text(&mut self, text: &str) -> Result<()> {
-        if self.inj.is_none() {
+        let Some(inj) = self.inj.as_mut() else {
+            return Ok(());
+        };
+        // Normalise before cutting, so a CR LF pair is never split in two.
+        let text = text.replace("\r\n", "\n");
+        if !inj.can_type(&text) {
+            // Committed whole, or not at all.
+            inj.text(&text)?;
             return Ok(());
         }
-        // Normalise before cutting, so a CR LF pair is never split in two.
-        let chars: Vec<char> = text.replace("\r\n", "\n").chars().collect();
+        let chars: Vec<char> = text.chars().collect();
         let long = chars.len() > TEXT_CHUNK;
         for chunk in chars.chunks(TEXT_CHUNK) {
             let s: String = chunk.iter().collect();

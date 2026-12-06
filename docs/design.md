@@ -38,9 +38,10 @@
 - **Input.** wldk asks for SGR-pixel mouse reports (1016) and the kitty
   keyboard protocol (flags 31: press, repeat and release, all keys,
   associated text), and falls back to cell coordinates and legacy keys.
-  Keys go to a virtual keyboard with a US keymap. A nested desktop reads
-  keys with a keymap of its own, so text the US keymap cannot type is
-  dropped whole.
+  Keys go to a virtual keyboard with a US keymap. Text the US keymap
+  cannot type goes whole, through an input method wldk binds for it, to the
+  focused client's text-input, or not at all: a nested desktop reads keys
+  with a keymap of its own and takes no text-input from the monitor.
 - **Teardown.** wldk deletes its images, pops the keyboard flags, turns the
   mouse modes off and leaves the alt screen, also on errors and panics.
 
@@ -60,7 +61,8 @@ wldk needs a host for the command that offers:
   so on (KWin will not start without pointer constraints). Smithay has
   these.
 - the picture: wlr-screencopy (`wlr.rs`).
-- input: wlr-virtual-pointer (`wlr.rs`) and virtual-keyboard (Smithay's).
+- input: wlr-virtual-pointer (`wlr.rs`), and virtual-keyboard,
+  input-method-v2 and text-input-v3 (Smithay's).
 - the size: wlr-output-management, with a custom mode and scale (`wlr.rs`).
 - no GPU: pixman, into memory.
 - a kiosk layout: normal windows maximized (fullscreen when they ask), dialogs
@@ -171,5 +173,3 @@ want protocols the monitor lacks (KWin's minimum list is in its
 - The interface to wldk does not have to stay wlr protocols, since both ends
   are ours. Frames could reach wldk through shared memory and input go
   through a private socket, with no screencopy round trip.
-- `text-input-v3` / `input-method-v2` (Smithay has both) could let single
-  apps take CJK and other text the US keymap cannot type.

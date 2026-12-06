@@ -38,6 +38,7 @@ use smithay::wayland::compositor::{
     SurfaceData,
 };
 use smithay::wayland::fractional_scale::{FractionalScaleHandler, FractionalScaleManagerState};
+use smithay::wayland::input_method::{self, InputMethodHandler, InputMethodManagerState};
 use smithay::wayland::keyboard_shortcuts_inhibit::{
     KeyboardShortcutsInhibitHandler, KeyboardShortcutsInhibitState, KeyboardShortcutsInhibitor,
 };
@@ -59,13 +60,15 @@ use smithay::wayland::shell::xdg::{
 };
 use smithay::wayland::shm::{ShmHandler, ShmState};
 use smithay::wayland::single_pixel_buffer::SinglePixelBufferState;
+use smithay::wayland::text_input::TextInputManagerState;
 use smithay::wayland::viewporter::ViewporterState;
 use smithay::wayland::virtual_keyboard::VirtualKeyboardManagerState;
 use smithay::{
     delegate_compositor, delegate_data_device, delegate_dmabuf, delegate_fractional_scale,
-    delegate_keyboard_shortcuts_inhibit,
+    delegate_input_method_manager, delegate_keyboard_shortcuts_inhibit,
     delegate_output, delegate_pointer_constraints, delegate_presentation, delegate_primary_selection,
-    delegate_relative_pointer, delegate_seat, delegate_shm, delegate_single_pixel_buffer, delegate_viewporter,
+    delegate_relative_pointer, delegate_seat, delegate_shm, delegate_single_pixel_buffer, delegate_text_input_manager,
+    delegate_viewporter,
     delegate_virtual_keyboard_manager, delegate_xdg_decoration, delegate_xdg_shell,
 };
 use std::collections::HashSet;
@@ -111,6 +114,8 @@ pub struct State {
     _constraints: PointerConstraintsState,
     _relative: RelativePointerManagerState,
     _virtual_keyboard: VirtualKeyboardManagerState,
+    _input_method: InputMethodManagerState,
+    _text_input: TextInputManagerState,
     _single_pixel: SinglePixelBufferState,
     shortcuts_inhibit: KeyboardShortcutsInhibitState,
     dmabuf: DmabufState,
@@ -198,6 +203,10 @@ impl State {
             _constraints: PointerConstraintsState::new::<State>(&dh),
             _relative: RelativePointerManagerState::new::<State>(&dh),
             _virtual_keyboard: VirtualKeyboardManagerState::new::<State, _>(&dh, |_| true),
+            // wldk commits text the US keymap cannot type through an input
+            // method of its own, which hands it to the focused text-input.
+            _input_method: InputMethodManagerState::new::<State, _>(&dh, |_| true),
+            _text_input: TextInputManagerState::new::<State>(&dh),
             _single_pixel: SinglePixelBufferState::new::<State>(&dh),
             shortcuts_inhibit: KeyboardShortcutsInhibitState::new::<State>(&dh),
             seat_state,
@@ -776,6 +785,16 @@ impl PrimarySelectionHandler for State {
 }
 
 impl OutputHandler for State {}
+
+// wldk's input method commits text and shows no popup.
+impl InputMethodHandler for State {
+    fn new_popup(&mut self, _: input_method::PopupSurface) {}
+    fn dismiss_popup(&mut self, _: input_method::PopupSurface) {}
+    fn popup_repositioned(&mut self, _: input_method::PopupSurface) {}
+    fn parent_geometry(&self, _: &WlSurface) -> Rectangle<i32, Logical> {
+        Rectangle::default()
+    }
+}
 impl FractionalScaleHandler for State {}
 
 impl KeyboardShortcutsInhibitHandler for State {
@@ -818,6 +837,8 @@ delegate_fractional_scale!(State);
 delegate_pointer_constraints!(State);
 delegate_relative_pointer!(State);
 delegate_virtual_keyboard_manager!(State);
+delegate_input_method_manager!(State);
+delegate_text_input_manager!(State);
 delegate_single_pixel_buffer!(State);
 delegate_keyboard_shortcuts_inhibit!(State);
 delegate_dmabuf!(State);
