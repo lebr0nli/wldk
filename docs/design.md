@@ -48,9 +48,10 @@
 ## The virtual monitor
 
 `wldk __monitor` is a headless kiosk Wayland compositor built on
-[Smithay](https://github.com/Smithay/smithay) 0.7: the `wldk-monitor` crate
-in `monitor/`, about 2 kLOC, linked into the wldk executable. It draws with
-pixman into memory and has nothing of its own on screen.
+[Smithay](https://github.com/Smithay/smithay), at a commit past 0.7.0 (for
+its input method fixes): the `wldk-monitor` crate in `monitor/`, about 2
+kLOC, linked into the wldk executable. It draws with pixman into memory and
+has nothing of its own on screen.
 
 ### Why its own
 

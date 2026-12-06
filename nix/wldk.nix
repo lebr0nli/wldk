@@ -24,7 +24,11 @@ rustPlatform.buildRustPackage {
       (root + "/monitor")
     ];
   };
-  cargoLock.lockFile = root + "/Cargo.lock";
+  cargoLock = {
+    lockFile = root + "/Cargo.lock";
+    # Smithay, at a commit (monitor/Cargo.toml).
+    outputHashes."smithay-0.7.0" = "sha256-EA4LDa8szF5lyq0/qH85KHK5f/sfWIze9TH3zVdEYgo=";
+  };
 
   nativeBuildInputs = [ makeWrapper ];
   buildInputs = [ libxkbcommon pixman ];

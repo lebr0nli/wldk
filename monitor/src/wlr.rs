@@ -3,7 +3,7 @@
 //! size). The virtual keyboard is Smithay's own.
 
 use crate::state::State;
-use smithay::backend::input::{Axis, AxisSource, ButtonState};
+use smithay::backend::input::{Axis, AxisSource, ButtonState, InputTime};
 use smithay::input::pointer::{AxisFrame, ButtonEvent, MotionEvent, RelativeMotionEvent};
 use smithay::output::Output;
 use smithay::reexports::wayland_protocols_wlr::output_management::v1::server::{
@@ -384,13 +384,15 @@ impl Dispatch<ZwlrVirtualPointerV1, PointerData> for State {
                             ButtonState::Released
                         },
                         serial,
-                        time,
+                        time: InputTime::from_millis(time),
                     },
                 );
             }
             Request::Axis { time, axis, value } => {
                 let mut a = data.axis.lock().unwrap();
-                let f = a.take().unwrap_or_else(|| AxisFrame::new(time));
+                let f = a
+                    .take()
+                    .unwrap_or_else(|| AxisFrame::new(InputTime::from_millis(time)));
                 *a = Some(f.value(to_axis(axis), value));
             }
             Request::AxisSource { axis_source } => {
@@ -401,12 +403,16 @@ impl Dispatch<ZwlrVirtualPointerV1, PointerData> for State {
                     _ => AxisSource::Wheel,
                 };
                 let mut a = data.axis.lock().unwrap();
-                let f = a.take().unwrap_or_else(|| AxisFrame::new(0));
+                let f = a
+                    .take()
+                    .unwrap_or_else(|| AxisFrame::new(InputTime::from_millis(0)));
                 *a = Some(f.source(source));
             }
             Request::AxisStop { time, axis } => {
                 let mut a = data.axis.lock().unwrap();
-                let f = a.take().unwrap_or_else(|| AxisFrame::new(time));
+                let f = a
+                    .take()
+                    .unwrap_or_else(|| AxisFrame::new(InputTime::from_millis(time)));
                 *a = Some(f.stop(to_axis(axis)));
             }
             Request::AxisDiscrete {
@@ -416,7 +422,9 @@ impl Dispatch<ZwlrVirtualPointerV1, PointerData> for State {
                 discrete,
             } => {
                 let mut a = data.axis.lock().unwrap();
-                let f = a.take().unwrap_or_else(|| AxisFrame::new(time));
+                let f = a
+                    .take()
+                    .unwrap_or_else(|| AxisFrame::new(InputTime::from_millis(time)));
                 let ax = to_axis(axis);
                 *a = Some(f.value(ax, value).v120(ax, discrete * 120));
             }
@@ -472,7 +480,7 @@ fn motion_to(state: &mut State, pos: Point<f64, Logical>, time: u32) {
             &MotionEvent {
                 location: pos,
                 serial: SERIAL_COUNTER.next_serial(),
-                time,
+                time: InputTime::from_millis(time),
             },
         );
     }
@@ -482,7 +490,7 @@ fn motion_to(state: &mut State, pos: Point<f64, Logical>, time: u32) {
         &RelativeMotionEvent {
             delta,
             delta_unaccel: delta,
-            utime: time as u64 * 1000,
+            time: InputTime::from_millis(time),
         },
     );
     if let Some((surface, _)) = under {

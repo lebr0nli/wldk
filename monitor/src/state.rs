@@ -13,8 +13,10 @@ use smithay::desktop::utils::OutputPresentationFeedback;
 use smithay::desktop::{
     find_popup_root_surface, get_popup_toplevel_coords, PopupKind, PopupManager, Space, Window,
 };
-use smithay::input::keyboard::XkbConfig;
-use smithay::input::pointer::{CursorImageStatus, PointerHandle};
+use smithay::backend::input::{Event, InputEvent, KeyboardKeyEvent};
+use smithay::input::dnd::{DnDGrab, DndGrabHandler, GrabType, Source};
+use smithay::input::keyboard::{FilterResult, XkbConfig};
+use smithay::input::pointer::{CursorImageStatus, Focus, PointerHandle};
 use smithay::input::{Seat, SeatHandler, SeatState};
 use smithay::output::{Mode as OutputMode, Output, PhysicalProperties, Scale, Subpixel};
 use smithay::reexports::calloop::{
@@ -38,7 +40,7 @@ use smithay::wayland::compositor::{
     SurfaceData,
 };
 use smithay::wayland::fractional_scale::{FractionalScaleHandler, FractionalScaleManagerState};
-use smithay::wayland::input_method::{self, InputMethodHandler, InputMethodManagerState};
+use smithay::wayland::input_method::{self, InputMethodHandler, InputMethodManagerState, InputMethodSeat};
 use smithay::wayland::keyboard_shortcuts_inhibit::{
     KeyboardShortcutsInhibitHandler, KeyboardShortcutsInhibitState, KeyboardShortcutsInhibitor,
 };
@@ -48,7 +50,7 @@ use smithay::wayland::presentation::{PresentationState, Refresh};
 use smithay::wayland::relative_pointer::RelativePointerManagerState;
 use smithay::wayland::seat::WaylandFocus;
 use smithay::wayland::selection::data_device::{
-    set_data_device_focus, ClientDndGrabHandler, DataDeviceHandler, DataDeviceState, ServerDndGrabHandler,
+    set_data_device_focus, DataDeviceHandler, DataDeviceState, WaylandDndGrabHandler,
 };
 use smithay::wayland::selection::primary_selection::{
     set_primary_focus, PrimarySelectionHandler, PrimarySelectionState,
@@ -60,16 +62,10 @@ use smithay::wayland::shell::xdg::{
 };
 use smithay::wayland::shm::{ShmHandler, ShmState};
 use smithay::wayland::single_pixel_buffer::SinglePixelBufferState;
-use smithay::wayland::text_input::TextInputManagerState;
+use smithay::wayland::text_input::{TextInputActivation, TextInputManagerState};
 use smithay::wayland::viewporter::ViewporterState;
-use smithay::wayland::virtual_keyboard::VirtualKeyboardManagerState;
-use smithay::{
-    delegate_compositor, delegate_data_device, delegate_dmabuf, delegate_fractional_scale,
-    delegate_input_method_manager, delegate_keyboard_shortcuts_inhibit,
-    delegate_output, delegate_pointer_constraints, delegate_presentation, delegate_primary_selection,
-    delegate_relative_pointer, delegate_seat, delegate_shm, delegate_single_pixel_buffer, delegate_text_input_manager,
-    delegate_viewporter,
-    delegate_virtual_keyboard_manager, delegate_xdg_decoration, delegate_xdg_shell,
+use smithay::wayland::virtual_keyboard::{
+    VirtualKeyboardBackend, VirtualKeyboardHandler, VirtualKeyboardManagerState, VirtualKeyboardSpecialEvent,
 };
 use std::collections::HashSet;
 use std::time::Duration;
@@ -163,6 +159,7 @@ impl State {
                 subpixel: Subpixel::Unknown,
                 make: "wldk".into(),
                 model: "virtual monitor".into(),
+                serial_number: String::new(),
             },
         );
         let _ = output.create_global::<State>(&dh);
@@ -622,7 +619,7 @@ impl CompositorHandler for State {
                 // yet), so sway and its kin start at their own 1280x720. It
                 // follows the next one, so say it again, once per layout.
                 let geo = window.geometry();
-                let acked = toplevel.current_state().size;
+                let acked = toplevel.with_committed_state(|s| s.and_then(|s| s.size));
                 if geo.size.w > 0 && geo.size.h > 0 && acked.is_some() {
                     self.placed.insert(surface.clone());
                     if acked != Some(geo.size) {
@@ -746,6 +743,8 @@ impl XdgDecorationHandler for State {
     fn unset_mode(&mut self, toplevel: ToplevelSurface) {
         self.request_mode(toplevel, DecorationMode::ServerSide);
     }
+    // The client draws its own decorations again; we drew none anyway.
+    fn decoration_destroyed(&mut self, _toplevel: ToplevelSurface) {}
 }
 
 impl SeatHandler for State {
@@ -771,16 +770,37 @@ impl SelectionHandler for State {
 }
 
 impl DataDeviceHandler for State {
-    fn data_device_state(&self) -> &DataDeviceState {
-        &self.data_device
+    fn data_device_state(&mut self) -> &mut DataDeviceState {
+        &mut self.data_device
     }
 }
-impl ClientDndGrabHandler for State {}
-impl ServerDndGrabHandler for State {}
+
+impl DndGrabHandler for State {}
+
+impl WaylandDndGrabHandler for State {
+    // A drag follows the pointer; there is no touch.
+    fn dnd_requested<S: Source>(
+        &mut self,
+        source: S,
+        _icon: Option<WlSurface>,
+        seat: Seat<Self>,
+        serial: Serial,
+        type_: GrabType,
+    ) {
+        let pointer = seat.get_pointer().filter(|_| type_ == GrabType::Pointer);
+        let Some((pointer, start)) = pointer.and_then(|p| p.grab_start_data().map(|s| (p, s)))
+        else {
+            source.cancel();
+            return;
+        };
+        let grab = DnDGrab::new_pointer(&self.dh, start, source, seat);
+        pointer.set_grab(self, grab, serial, Focus::Keep);
+    }
+}
 
 impl PrimarySelectionHandler for State {
-    fn primary_selection_state(&self) -> &PrimarySelectionState {
-        &self.primary
+    fn primary_selection_state(&mut self) -> &mut PrimarySelectionState {
+        &mut self.primary
     }
 }
 
@@ -795,7 +815,73 @@ impl InputMethodHandler for State {
         Rectangle::default()
     }
 }
+impl TextInputActivation for State {}
+
 impl FractionalScaleHandler for State {}
+
+// A virtual keyboard is an input device like any other: its keys go through
+// the seat, and so through an input method's grab, if one has the keyboard.
+impl VirtualKeyboardHandler for State {
+    fn process_virtual_keyboard_event(&mut self, event: InputEvent<VirtualKeyboardBackend>) {
+        let Some(keyboard) = self.seat.get_keyboard() else {
+            return;
+        };
+        match event {
+            // Its keycodes mean what its keymap says. Every wldk sends the
+            // same one, so this changes the seat's keymap once.
+            InputEvent::DeviceAdded { device }
+            | InputEvent::Special(VirtualKeyboardSpecialEvent::KeymapChanged { device }) => {
+                let Some(keymap) = device.keymap() else {
+                    return;
+                };
+                if keyboard.keymap_file().id() != keymap.id() {
+                    if let Err(e) = keyboard.set_keymap_from_keymap_file(self, keymap) {
+                        tracing::warn!("virtual keyboard keymap: {e:?}");
+                    }
+                }
+            }
+            InputEvent::Keyboard { event } => {
+                let device = event.device();
+                let serial = SERIAL_COUNTER.next_serial();
+                let grab = self.seat.input_method().keyboard_grab_client();
+                if grab.is_some() && grab == device.client() {
+                    // An input method passing on a key it does not want: not
+                    // back to its own grab.
+                    keyboard.input_forward_bypassing_grab(
+                        self,
+                        event.key_code(),
+                        event.state(),
+                        serial,
+                        event.time(),
+                        true,
+                    );
+                } else {
+                    keyboard.input_from_source(
+                        device.source(),
+                        self,
+                        event.key_code(),
+                        event.state(),
+                        serial,
+                        event.time(),
+                        |_, _, _| FilterResult::<()>::Forward,
+                    );
+                }
+            }
+            InputEvent::Special(VirtualKeyboardSpecialEvent::Modifiers {
+                mods_depressed,
+                mods_latched,
+                mods_locked,
+                group,
+                ..
+            }) => {
+                keyboard.with_xkb_state(self, |mut xkb| {
+                    xkb.set_modifier_mask(mods_depressed, mods_latched, mods_locked, group)
+                });
+            }
+            _ => {}
+        }
+    }
+}
 
 impl KeyboardShortcutsInhibitHandler for State {
     fn keyboard_shortcuts_inhibit_state(&mut self) -> &mut KeyboardShortcutsInhibitState {
@@ -823,25 +909,7 @@ impl PointerConstraintsHandler for State {
     }
 }
 
-delegate_compositor!(State);
-delegate_shm!(State);
-delegate_xdg_shell!(State);
-delegate_xdg_decoration!(State);
-delegate_seat!(State);
-delegate_data_device!(State);
-delegate_primary_selection!(State);
-delegate_output!(State);
-delegate_viewporter!(State);
-delegate_presentation!(State);
-delegate_fractional_scale!(State);
-delegate_pointer_constraints!(State);
-delegate_relative_pointer!(State);
-delegate_virtual_keyboard_manager!(State);
-delegate_input_method_manager!(State);
-delegate_text_input_manager!(State);
-delegate_single_pixel_buffer!(State);
-delegate_keyboard_shortcuts_inhibit!(State);
-delegate_dmabuf!(State);
+smithay::delegate_dispatch2!(State);
 
 /// Tell a surface its scale (preferred buffer scale, fractional scale), once
 /// per change.
